@@ -1,0 +1,243 @@
+import { NextResponse } from "next/server";
+import { getAuthenticatedOwnerStore } from "@/lib/supabase/owner-auth";
+
+export async function GET() {
+  const ctx = await getAuthenticatedOwnerStore();
+  if (!ctx) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (!ctx.store) {
+    return NextResponse.json({
+      store: null,
+      orders: [],
+      customers: [],
+      services: [],
+      expenses: [],
+      withdrawals: [],
+    });
+  }
+
+  const sid = ctx.store.id;
+  const [
+    { data: orders },
+    { data: customers },
+    { data: services },
+    { data: expenses },
+    { data: withdrawals },
+  ] = await Promise.all([
+    ctx.admin
+      .from("orders")
+      .select("*")
+      .eq("store_id", sid)
+      .order("created_at", { ascending: false }),
+    ctx.admin
+      .from("customers")
+      .select("*")
+      .eq("store_id", sid)
+      .order("updated_at", { ascending: false }),
+    ctx.admin
+      .from("services")
+      .select("*")
+      .eq("store_id", sid)
+      .order("sort_order", { ascending: true }),
+    ctx.admin
+      .from("expenses")
+      .select("*")
+      .eq("store_id", sid)
+      .order("created_at", { ascending: false }),
+    ctx.admin
+      .from("withdrawals")
+      .select("*")
+      .eq("store_id", sid)
+      .order("created_at", { ascending: false }),
+  ]);
+
+  return NextResponse.json({
+    store: ctx.store,
+    orders: orders ?? [],
+    customers: customers ?? [],
+    services: services ?? [],
+    expenses: expenses ?? [],
+    withdrawals: withdrawals ?? [],
+  });
+}
+
+export async function POST(request: Request) {
+  const ctx = await getAuthenticatedOwnerStore();
+  if (!ctx) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (ctx.store) {
+    return NextResponse.json(
+      { error: "Toko sudah dibuat." },
+      { status: 400 }
+    );
+  }
+
+  const body = await request.json();
+  const name = String(body.name ?? "").trim();
+  const rawSlug = String(body.slug ?? "").trim();
+  const slug = rawSlug
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-|-$/g, "");
+  const whatsapp = String(body.whatsapp ?? "").trim();
+  const address = String(body.address ?? "").trim();
+
+  if (!name || !slug || !whatsapp || !address) {
+    return NextResponse.json(
+      { error: "Nama laundry, slug URL, WhatsApp, dan alamat wajib diisi." },
+      { status: 400 }
+    );
+  }
+
+  const { data: existingSlug } = await ctx.admin
+    .from("stores")
+    .select("id")
+    .eq("slug", slug)
+    .maybeSingle();
+
+  if (existingSlug) {
+    return NextResponse.json(
+      { error: "Slug URL sudah dipakai toko lain, pilih yang lain." },
+      { status: 409 }
+    );
+  }
+
+  const { data: globalCfg } = await ctx.admin
+    .from("platform_settings")
+    .select("registration_policy")
+    .eq("id", "global")
+    .maybeSingle();
+
+  const initialStatus =
+    globalCfg?.registration_policy === "APPROVAL_NEEDED"
+      ? "PENDING_APPROVAL"
+      : "ACTIVE";
+
+  const { data: store, error } = await ctx.admin
+    .from("stores")
+    .insert({
+      owner_id: ctx.user.id,
+      owner_email: ctx.user.email ?? null,
+      name,
+      slug,
+      whatsapp,
+      address,
+      plan: "free",
+      account_status: initialStatus,
+      token_points: 0,
+      escrow_balance: 0,
+    })
+    .select("*")
+    .single();
+
+  if (error || !store) {
+    return NextResponse.json(
+      { error: error?.message ?? "Gagal membuat toko." },
+      { status: 500 }
+    );
+  }
+
+  // Seed 4 layanan awal untuk toko baru
+  await ctx.admin.from("services").insert([
+    {
+      store_id: store.id,
+      name: "Cuci Kiloan",
+      subtitle: "Mulai Rp7.000/kg",
+      price: 7000,
+      unit: "kg",
+      icon_key: "shirt",
+      sort_order: 1,
+    },
+    {
+      store_id: store.id,
+      name: "Cuci Satuan",
+      subtitle: "Per item",
+      price: 15000,
+      unit: "item",
+      icon_key: "washer",
+      sort_order: 2,
+    },
+    {
+      store_id: store.id,
+      name: "Express",
+      subtitle: "Mulai Rp12.000/kg",
+      price: 12000,
+      unit: "kg",
+      icon_key: "bolt",
+      sort_order: 3,
+    },
+    {
+      store_id: store.id,
+      name: "Pickup & Delivery",
+      subtitle: "Per paket",
+      price: 5000,
+      unit: "paket",
+      icon_key: "scooter",
+      sort_order: 4,
+    },
+  ]);
+
+  return NextResponse.json({ store });
+}
+
+export async function PATCH(request: Request) {
+  const ctx = await getAuthenticatedOwnerStore();
+  if (!ctx || !ctx.store) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = await request.json();
+  const updates: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+  };
+
+  if (body.name) updates.name = String(body.name).trim();
+  if (body.whatsapp) updates.whatsapp = String(body.whatsapp).trim();
+  if (body.address) updates.address = String(body.address).trim();
+  if (body.payout_bank !== undefined)
+    updates.payout_bank = String(body.payout_bank).trim() || null;
+  if (body.payout_account_number !== undefined)
+    updates.payout_account_number =
+      String(body.payout_account_number).trim() || null;
+  if (body.payout_account_name !== undefined)
+    updates.payout_account_name =
+      String(body.payout_account_name).trim() || null;
+
+  if (body.slug) {
+    const cleanSlug = String(body.slug)
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-|-$/g, "");
+    if (cleanSlug && cleanSlug !== ctx.store.slug) {
+      const { data: conflict } = await ctx.admin
+        .from("stores")
+        .select("id")
+        .eq("slug", cleanSlug)
+        .neq("id", ctx.store.id)
+        .maybeSingle();
+      if (conflict) {
+        return NextResponse.json(
+          { error: "Slug sudah dipakai toko lain." },
+          { status: 409 }
+        );
+      }
+      updates.slug = cleanSlug;
+    }
+  }
+
+  const { data: store, error } = await ctx.admin
+    .from("stores")
+    .update(updates)
+    .eq("id", ctx.store.id)
+    .select("*")
+    .single();
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  return NextResponse.json({ store });
+}

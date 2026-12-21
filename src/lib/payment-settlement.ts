@@ -1,0 +1,107 @@
+import { SupabaseClient } from "@supabase/supabase-js";
+import { SAAS_CONFIG } from "./types";
+
+/**
+ * Memproses penyelesaian payment_intent (Order Escrow, Deposit Token Poin, atau Langganan Pro).
+ * Dipakai bersama oleh Webhook Payhook Android dan verifikasi manual Master Portal.
+ */
+export async function settlePaymentIntent(
+  admin: SupabaseClient,
+  intent: {
+    id: string;
+    store_id: string;
+    order_id?: string | null;
+    intent_type: "order" | "token_deposit" | "subscription";
+    base_amount: number;
+    token_amount: number;
+  }
+) {
+  const nowIso = new Date().toISOString();
+
+  await admin
+    .from("payment_intents")
+    .update({ status: "PAID", paid_at: nowIso })
+    .eq("id", intent.id);
+
+  const { data: store } = await admin
+    .from("stores")
+    .select("id, escrow_balance, token_points, plan, plan_expires_at")
+    .eq("id", intent.store_id)
+    .single();
+
+  if (!store) return;
+
+  if (intent.intent_type === "order" && intent.order_id) {
+    await admin
+      .from("orders")
+      .update({
+        payment_status: "paid",
+        payment_method: "qris_escrow",
+        updated_at: nowIso,
+      })
+      .eq("id", intent.order_id);
+
+    const { error: rpcErr } = await admin.rpc("increment_store_balances", {
+      p_store_id: store.id,
+      p_escrow_delta: intent.base_amount,
+      p_token_delta: 0,
+    });
+    if (rpcErr) {
+      await admin
+        .from("stores")
+        .update({
+          escrow_balance: (store.escrow_balance || 0) + intent.base_amount,
+          updated_at: nowIso,
+        })
+        .eq("id", store.id);
+    }
+  } else if (intent.intent_type === "token_deposit") {
+    const { error: rpcErr } = await admin.rpc("increment_store_balances", {
+      p_store_id: store.id,
+      p_escrow_delta: 0,
+      p_token_delta: intent.token_amount,
+    });
+    if (rpcErr) {
+      await admin
+        .from("stores")
+        .update({
+          token_points: (store.token_points || 0) + intent.token_amount,
+          updated_at: nowIso,
+        })
+        .eq("id", store.id);
+    }
+  } else if (intent.intent_type === "subscription") {
+    const currentExp = store.plan_expires_at
+      ? new Date(store.plan_expires_at).getTime()
+      : 0;
+    const baseTime = currentExp > Date.now() ? currentExp : Date.now();
+    const nextExp = new Date(
+      baseTime + 30 * 24 * 60 * 60 * 1000
+    ).toISOString();
+
+    await admin
+      .from("stores")
+      .update({
+        plan: "pro",
+        plan_expires_at: nextExp,
+        updated_at: nowIso,
+      })
+      .eq("id", store.id);
+
+    const { error: rpcErr } = await admin.rpc("increment_store_balances", {
+      p_store_id: store.id,
+      p_escrow_delta: 0,
+      p_token_delta: SAAS_CONFIG.PRO_BONUS_TOKENS,
+    });
+    if (rpcErr) {
+      await admin
+        .from("stores")
+        .update({
+          token_points:
+            (store.token_points || 0) + SAAS_CONFIG.PRO_BONUS_TOKENS,
+          updated_at: nowIso,
+        })
+        .eq("id", store.id);
+    }
+  }
+}

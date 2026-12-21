@@ -1,0 +1,160 @@
+import { NextResponse } from "next/server";
+import { createAdminSupabase } from "@/lib/supabase/admin";
+import { isValidIndoPhone, normalizePhone } from "@/lib/types";
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const storeId = searchParams.get("storeId") ?? "";
+  const phone = normalizePhone(searchParams.get("phone") ?? "");
+
+  if (!storeId || !phone) {
+    return NextResponse.json({ orders: [] });
+  }
+
+  const admin = createAdminSupabase();
+  if (!admin) {
+    return NextResponse.json(
+      { error: "Supabase belum dikonfigurasi." },
+      { status: 500 }
+    );
+  }
+
+  const { data: orders, error } = await admin
+    .from("orders")
+    .select("*")
+    .eq("store_id", storeId)
+    .eq("customer_phone", phone)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  return NextResponse.json({ orders: orders ?? [] });
+}
+
+export async function POST(request: Request) {
+  const body = await request.json();
+  const storeId = String(body.storeId ?? "");
+  const phone = normalizePhone(String(body.phone ?? ""));
+  const name = String(body.name ?? "").trim();
+  const address = String(body.address ?? "").trim();
+  const notes = String(body.notes ?? "").trim();
+  const serviceId = body.service_id ? String(body.service_id) : null;
+  const serviceName = String(body.service_name ?? "Cuci Kiloan");
+  const unit = String(body.unit ?? "kg");
+  const pickupType =
+    body.pickup_type === "drop_off" ? "drop_off" : "pickup_delivery";
+  const pickupSchedule = String(body.pickup_schedule ?? "Secepatnya").trim();
+  const landmark = String(body.landmark ?? "").trim();
+
+  if (!storeId || !isValidIndoPhone(phone) || !name) {
+    return NextResponse.json(
+      { error: "Nama dan Nomor HP valid (08..., 10-14 digit) wajib diisi." },
+      { status: 400 }
+    );
+  }
+  if (pickupType === "pickup_delivery" && !address) {
+    return NextResponse.json(
+      { error: "Alamat lengkap wajib diisi untuk layanan Antar Jemput." },
+      { status: 400 }
+    );
+  }
+
+  const finalAddress =
+    pickupType === "drop_off" && !address ? "Antar Sendiri ke Toko" : address;
+
+  const combinedNotes = [
+    pickupType === "pickup_delivery"
+      ? `Jadwal Jemput: ${pickupSchedule}`
+      : `Perkiraan Datang: ${pickupSchedule}`,
+    landmark ? `Patokan/Maps: ${landmark}` : "",
+    notes ? `Catatan: ${notes}` : "",
+  ]
+    .filter(Boolean)
+    .join(" • ");
+
+  const admin = createAdminSupabase();
+  if (!admin) {
+    return NextResponse.json(
+      { error: "Supabase belum dikonfigurasi." },
+      { status: 500 }
+    );
+  }
+
+  const { data: globalCfg } = await admin
+    .from("platform_settings")
+    .select("maintenance_mode, maintenance_message")
+    .eq("id", "global")
+    .maybeSingle();
+
+  if (globalCfg?.maintenance_mode) {
+    return NextResponse.json(
+      {
+        error:
+          globalCfg.maintenance_message ||
+          "Sistem sedang dalam pemeliharaan sementara.",
+      },
+      { status: 503 }
+    );
+  }
+
+  const { data: customer, error: custError } = await admin
+    .from("customers")
+    .upsert(
+      {
+        store_id: storeId,
+        phone,
+        name,
+        address: finalAddress,
+        notes: landmark || notes || null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "store_id,phone" }
+    )
+    .select("id")
+    .single();
+
+  if (custError || !customer) {
+    return NextResponse.json(
+      { error: custError?.message ?? "Gagal menyimpan data pelanggan." },
+      { status: 500 }
+    );
+  }
+
+  const orderCode =
+    "EC" +
+    new Date().toISOString().slice(2, 4) +
+    String(Math.floor(100000 + Math.random() * 900000));
+
+  const { data: order, error: orderError } = await admin
+    .from("orders")
+    .insert({
+      store_id: storeId,
+      order_code: orderCode,
+      customer_id: customer.id,
+      customer_name: name,
+      customer_phone: phone,
+      customer_address: finalAddress,
+      service_id: serviceId,
+      service_name: serviceName,
+      quantity: 1,
+      unit,
+      total_price: 0,
+      pickup_type: pickupType,
+      order_source: "online",
+      status: "received",
+      payment_status: "unpaid",
+      payment_method: "cash",
+      is_weight_confirmed: false,
+      notes: combinedNotes || null,
+    })
+    .select("*")
+    .single();
+
+  if (orderError) {
+    return NextResponse.json({ error: orderError.message }, { status: 500 });
+  }
+
+  return NextResponse.json({ order });
+}
