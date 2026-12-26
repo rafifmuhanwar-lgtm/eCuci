@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedOwnerStore } from "@/lib/supabase/owner-auth";
-import { SAAS_CONFIG } from "@/lib/types";
+import { SAAS_CONFIG, formatRupiah } from "@/lib/types";
+import { notifyMasterTelegram } from "@/lib/telegram";
 
 export async function POST(request: Request) {
   const ctx = await getAuthenticatedOwnerStore();
@@ -100,6 +101,24 @@ export async function POST(request: Request) {
       updated_at: new Date().toISOString(),
     })
     .eq("id", ctx.store.id);
+
+  await notifyMasterTelegram(
+    `🏦 <b>Permintaan Tarik Saldo (Withdraw)</b>\n• Toko: <b>${ctx.store.name}</b>\n• Transfer Bersih: <b>${formatRupiah(netAmount)}</b> (Gross ${formatRupiah(grossAmount)}, Fee ${feePercent}%)\n• Tujuan: <b>${bankName}</b> • <code>${accountNumber}</code> a.n. ${accountName}`,
+    {
+      inline_keyboard: [
+        [
+          {
+            text: "✅ Sudah Transfer",
+            callback_data: `wd_approve:${withdrawal.id}`,
+          },
+          {
+            text: "❌ Tolak & Refund",
+            callback_data: `wd_reject:${withdrawal.id}`,
+          },
+        ],
+      ],
+    }
+  );
 
   return NextResponse.json({
     withdrawal,

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedOwnerStore } from "@/lib/supabase/owner-auth";
+import { notifyMasterTelegram } from "@/lib/telegram";
 
 export async function GET() {
   const ctx = await getAuthenticatedOwnerStore();
@@ -180,6 +181,10 @@ export async function POST(request: Request) {
     },
   ]);
 
+  await notifyMasterTelegram(
+    `🏪 <b>Toko Laundry Baru Terdaftar!</b>\n• Nama: <b>${store.name}</b>\n• Slug: /${store.slug}\n• Owner: ${store.owner_email ?? "-"}\n• WA: ${store.whatsapp}\n• Status: <b>${initialStatus}</b>`
+  );
+
   return NextResponse.json({ store });
 }
 
@@ -197,6 +202,17 @@ export async function PATCH(request: Request) {
   if (body.name) updates.name = String(body.name).trim();
   if (body.whatsapp) updates.whatsapp = String(body.whatsapp).trim();
   if (body.address) updates.address = String(body.address).trim();
+  if (body.maps_url !== undefined)
+    updates.maps_url = String(body.maps_url).trim() || null;
+  if (body.delivery_fee !== undefined)
+    updates.delivery_fee = Math.max(0, Math.round(Number(body.delivery_fee) || 0));
+  if (body.free_delivery_min !== undefined)
+    updates.free_delivery_min = Math.max(
+      0,
+      Math.round(Number(body.free_delivery_min) || 0)
+    );
+  if (body.telegram_chat_id !== undefined)
+    updates.telegram_chat_id = String(body.telegram_chat_id).trim() || null;
   if (body.payout_bank !== undefined)
     updates.payout_bank = String(body.payout_bank).trim() || null;
   if (body.payout_account_number !== undefined)

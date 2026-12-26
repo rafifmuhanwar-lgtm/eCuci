@@ -31,6 +31,10 @@ export interface StoreData {
   slug: string;
   whatsapp: string;
   address: string;
+  maps_url?: string | null;
+  delivery_fee?: number;
+  free_delivery_min?: number;
+  telegram_chat_id?: string | null;
   plan: SaaSPlan;
   plan_expires_at: string | null;
   account_status?: "ACTIVE" | "PENDING_APPROVAL" | "SUSPENDED";

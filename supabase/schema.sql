@@ -18,6 +18,10 @@ create table if not exists public.stores (
   slug text not null unique,
   whatsapp text not null,
   address text not null,
+  maps_url text,
+  delivery_fee integer not null default 0,
+  free_delivery_min integer not null default 0,
+  telegram_chat_id text,
 
   -- Paket SaaS: 'free' (potongan withdraw 2%) | 'pro' (Rp99.000/bln, potongan 0%, +1000 poin)
   plan text not null default 'free' check (plan in ('free', 'pro')),
@@ -43,6 +47,14 @@ create unique index if not exists stores_slug_idx on public.stores (slug);
 -- Pastikan kolom account_status tersedia jika tabel stores sudah dibuat sebelumnya
 alter table public.stores
   add column if not exists account_status text not null default 'ACTIVE';
+alter table public.stores
+  add column if not exists maps_url text;
+alter table public.stores
+  add column if not exists delivery_fee integer not null default 0;
+alter table public.stores
+  add column if not exists free_delivery_min integer not null default 0;
+alter table public.stores
+  add column if not exists telegram_chat_id text;
 alter table public.stores drop constraint if exists stores_account_status_check;
 alter table public.stores
   add constraint stores_account_status_check

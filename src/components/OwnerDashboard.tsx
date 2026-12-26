@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
@@ -68,6 +68,8 @@ export default function OwnerDashboard({
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
   const [origin, setOrigin] = useState("https://ecuci.id");
   const [nowMs, setNowMs] = useState<number>(0);
+  const [hasNewOrder, setHasNewOrder] = useState(false);
+  const prevOrderCountRef = useRef<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   // Onboarding Form (jika pemilik baru belum punya toko)
@@ -140,7 +142,16 @@ export default function OwnerDashboard({
       }
       const data = await res.json();
       setStore(data.store ?? null);
-      setOrders(data.orders ?? []);
+      const nextOrders: LaundryOrder[] = data.orders ?? [];
+      if (
+        prevOrderCountRef.current !== null &&
+        nextOrders.length > prevOrderCountRef.current
+      ) {
+        setHasNewOrder(true);
+        showToast("Pesanan baru masuk!");
+      }
+      prevOrderCountRef.current = nextOrders.length;
+      setOrders(nextOrders);
       setCustomers(data.customers ?? []);
       const svcs: ServiceItem[] = data.services ?? [];
       setServices(svcs);
@@ -168,6 +179,15 @@ export default function OwnerDashboard({
     loadDashboardData();
   }, [loadDashboardData]);
 
+  // Auto-refresh order masuk setiap 15 detik
+  useEffect(() => {
+    if (!store) return;
+    const interval = setInterval(() => {
+      loadDashboardData();
+    }, 15000);
+    return () => clearInterval(interval);
+  }, [store, loadDashboardData]);
+
   // Poll QRIS Payment Intent status (Deposit Token / Subscription Pro)
   useEffect(() => {
     if (!saasQrisIntent || saasQrisIntent.status === "PAID") return;
@@ -194,7 +214,7 @@ export default function OwnerDashboard({
     return nowMs > 0 && new Date(store.plan_expires_at).getTime() > nowMs;
   }, [store, nowMs]);
 
-  const storeShareUrl = store ? `${origin}/l/${store.slug}` : "";
+  const storeShareUrl = store ? `${origin}/${store.slug}` : "";
 
   const metrics = useMemo(() => {
     const omzet = orders.reduce((acc, o) => acc + (o.total_price || 0), 0);
@@ -437,11 +457,18 @@ export default function OwnerDashboard({
 
   const handleEditQtyChange = (val: string) => {
     setEditQty(val);
-    if (!editingOrder) return;
+    if (!editingOrder || !store) return;
     const svc = services.find((s) => s.name === editingOrder.service_name);
     const num = Number(val);
     if (svc && !Number.isNaN(num) && num > 0) {
-      setEditPrice(String(Math.round(svc.price * num)));
+      const subtotal = Math.round(svc.price * num);
+      const fee = store.delivery_fee ?? 0;
+      const freeMin = store.free_delivery_min ?? 0;
+      const applyDelivery =
+        editingOrder.pickup_type === "pickup_delivery" &&
+        fee > 0 &&
+        !(freeMin > 0 && subtotal >= freeMin);
+      setEditPrice(String(subtotal + (applyDelivery ? fee : 0)));
     }
   };
 
@@ -485,7 +512,7 @@ export default function OwnerDashboard({
     const statusLabel = ORDER_STATUS_META[ord.status].label;
     const payLabel =
       ord.payment_status === "paid" ? "Lunas" : "Belum Lunas";
-    const text = `Halo Kak ${ord.customer_name}, update cucian *#${ord.order_code}* di *${store.name}*:\n• Layanan: ${ord.service_name} (${ord.quantity} ${ord.unit})\n• Status: *${statusLabel}*\n• Total: ${formatRupiah(ord.total_price)} (${payLabel})\n\nPantau progresnya di:\n${storeShareUrl}`;
+    const text = `Halo Kak ${ord.customer_name}, update cucian *#${ord.order_code}* di *${store.name}*:\n• Layanan: ${ord.service_name} (${ord.is_weight_confirmed ? `${ord.quantity} ${ord.unit}` : "Menunggu Ditimbang"})\n• Status: *${statusLabel}*\n• Total: ${ord.is_weight_confirmed ? formatRupiah(ord.total_price) : "Belum Ditimbang"} (${payLabel})\n\nLihat Nota Digital:\n${origin}/tiket/${ord.order_code}`;
     return `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`;
   };
 
@@ -577,6 +604,10 @@ export default function OwnerDashboard({
         slug: store.slug,
         whatsapp: store.whatsapp,
         address: store.address,
+        maps_url: store.maps_url ?? "",
+        delivery_fee: store.delivery_fee ?? 0,
+        free_delivery_min: store.free_delivery_min ?? 0,
+        telegram_chat_id: store.telegram_chat_id ?? "",
       }),
     });
     const data = await res.json();
@@ -996,10 +1027,17 @@ export default function OwnerDashboard({
             </span>
             <button
               type="button"
+              onClick={() => {
+                setHasNewOrder(false);
+                setActiveTab("pesanan");
+              }}
               aria-label="Notifikasi"
               className="relative w-9 h-9 rounded-full bg-white border border-[#D4E6DF] flex items-center justify-center"
             >
               <Bell className="w-4 h-4 text-[#1D243B]" />
+              {hasNewOrder && (
+                <span className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-[#EF4444]" />
+              )}
             </button>
             <button
               type="button"
@@ -1074,7 +1112,7 @@ export default function OwnerDashboard({
                     Link-in-Bio Toko Kamu
                   </span>
                   <Link
-                    href={`/l/${store.slug}`}
+                    href={`/${store.slug}`}
                     target="_blank"
                     className="text-[11px] font-bold text-[#187A69] inline-flex items-center gap-1 hover:underline"
                   >
@@ -1674,13 +1712,80 @@ export default function OwnerDashboard({
                 </div>
                 <div className="space-y-1">
                   <label className="text-[11px] text-[#5C6970]">
-                    Slug Link Unik (/l/...)
+                    Slug Link Unik ({origin}/...)
                   </label>
                   <input
                     type="text"
                     value={store.slug}
                     onChange={(e) =>
                       setStore({ ...store, slug: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-semibold focus:outline-none focus:border-[#1D243B]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] text-[#5C6970]">
+                    Link Google Maps Toko (untuk Antar Sendiri)
+                  </label>
+                  <input
+                    type="url"
+                    placeholder="https://maps.google.com/..."
+                    value={store.maps_url ?? ""}
+                    onChange={(e) =>
+                      setStore({ ...store, maps_url: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-semibold focus:outline-none focus:border-[#1D243B]"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-[#5C6970]">
+                      Ongkos Antar-Jemput (Rp)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={store.delivery_fee ?? 0}
+                      onChange={(e) =>
+                        setStore({
+                          ...store,
+                          delivery_fee: Number(e.target.value) || 0,
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-bold focus:outline-none focus:border-[#1D243B]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-[#5C6970]">
+                      Gratis Ongkir Min. (Rp)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={store.free_delivery_min ?? 0}
+                      onChange={(e) =>
+                        setStore({
+                          ...store,
+                          free_delivery_min: Number(e.target.value) || 0,
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-bold focus:outline-none focus:border-[#1D243B]"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] text-[#5C6970]">
+                    Telegram Chat ID (Notif Order Masuk)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Kirim /start ke bot eCuci untuk dapat ID"
+                    value={store.telegram_chat_id ?? ""}
+                    onChange={(e) =>
+                      setStore({
+                        ...store,
+                        telegram_chat_id: e.target.value,
+                      })
                     }
                     className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-semibold focus:outline-none focus:border-[#1D243B]"
                   />
@@ -1824,7 +1929,7 @@ export default function OwnerDashboard({
               </div>
 
               <Link
-                href={`/l/${store.slug}`}
+                href={`/${store.slug}`}
                 className="inline-flex items-center justify-center w-full py-2.5 rounded-full bg-[#D9F4EE] text-[#1D243B] text-xs font-bold doobi-btn"
               >
                 Lihat Halaman Pelanggan (Link-in-Bio) →

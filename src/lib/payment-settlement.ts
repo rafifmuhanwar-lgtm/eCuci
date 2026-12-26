@@ -1,5 +1,6 @@
 import { SupabaseClient } from "@supabase/supabase-js";
-import { SAAS_CONFIG } from "./types";
+import { SAAS_CONFIG, formatRupiah } from "./types";
+import { notifyMasterTelegram, sendTelegramMessage } from "./telegram";
 
 /**
  * Memproses penyelesaian payment_intent (Order Escrow, Deposit Token Poin, atau Langganan Pro).
@@ -25,7 +26,7 @@ export async function settlePaymentIntent(
 
   const { data: store } = await admin
     .from("stores")
-    .select("id, escrow_balance, token_points, plan, plan_expires_at")
+    .select("id, name, escrow_balance, token_points, plan, plan_expires_at, telegram_chat_id")
     .eq("id", intent.store_id)
     .single();
 
@@ -55,6 +56,16 @@ export async function settlePaymentIntent(
         })
         .eq("id", store.id);
     }
+
+    await notifyMasterTelegram(
+      `💰 <b>QRIS Order Lunas (Escrow)</b>\n• Toko: <b>${store.name}</b>\n• Masuk Escrow: <b>${formatRupiah(intent.base_amount)}</b>`
+    );
+    if (store.telegram_chat_id) {
+      await sendTelegramMessage(
+        store.telegram_chat_id,
+        `✅ <b>Pembayaran QRIS Diterima!</b>\nSaldo Escrow toko bertambah <b>${formatRupiah(intent.base_amount)}</b>.`
+      );
+    }
   } else if (intent.intent_type === "token_deposit") {
     const { error: rpcErr } = await admin.rpc("increment_store_balances", {
       p_store_id: store.id,
@@ -70,6 +81,10 @@ export async function settlePaymentIntent(
         })
         .eq("id", store.id);
     }
+
+    await notifyMasterTelegram(
+      `🪙 <b>Deposit Token Poin Lunas</b>\n• Toko: <b>${store.name}</b>\n• Nominal: <b>${formatRupiah(intent.base_amount)}</b> (+${intent.token_amount} Poin)`
+    );
   } else if (intent.intent_type === "subscription") {
     const currentExp = store.plan_expires_at
       ? new Date(store.plan_expires_at).getTime()
@@ -103,5 +118,9 @@ export async function settlePaymentIntent(
         })
         .eq("id", store.id);
     }
+
+    await notifyMasterTelegram(
+      `👑 <b>Langganan Pro 99k Aktif!</b>\n• Toko: <b>${store.name}</b>\n• Nominal: <b>${formatRupiah(intent.base_amount)}</b> (+${SAAS_CONFIG.PRO_BONUS_TOKENS} Poin)`
+    );
   }
 }

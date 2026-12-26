@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import { isValidIndoPhone, normalizePhone } from "@/lib/types";
+import { sendTelegramMessage } from "@/lib/telegram";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -41,8 +42,9 @@ export async function POST(request: Request) {
   const address = String(body.address ?? "").trim();
   const notes = String(body.notes ?? "").trim();
   const serviceId = body.service_id ? String(body.service_id) : null;
-  const serviceName = String(body.service_name ?? "Cuci Kiloan");
-  const unit = String(body.unit ?? "kg");
+  let serviceName = String(body.service_name ?? "Cuci Kiloan");
+  let unit = String(body.unit ?? "kg");
+  const requestedQty = Math.max(1, Math.round(Number(body.quantity ?? 1)));
   const pickupType =
     body.pickup_type === "drop_off" ? "drop_off" : "pickup_delivery";
   const pickupSchedule = String(body.pickup_schedule ?? "Secepatnya").trim();
@@ -122,6 +124,44 @@ export async function POST(request: Request) {
     );
   }
 
+  // Hitung harga pasti di server jika layanan bukan kiloan ('item' / 'paket')
+  let finalQty = 1;
+  let finalTotalPrice = 0;
+  let isWeightConfirmed = false;
+
+  if (serviceId) {
+    const [{ data: svc }, { data: storeCfg }] = await Promise.all([
+      admin
+        .from("services")
+        .select("name, price, unit")
+        .eq("id", serviceId)
+        .eq("store_id", storeId)
+        .maybeSingle(),
+      admin
+        .from("stores")
+        .select("delivery_fee, free_delivery_min")
+        .eq("id", storeId)
+        .maybeSingle(),
+    ]);
+
+    if (svc) {
+      serviceName = svc.name;
+      unit = svc.unit;
+      if (svc.unit !== "kg") {
+        finalQty = requestedQty;
+        const subtotal = Math.round(svc.price * finalQty);
+        const fee = storeCfg?.delivery_fee ?? 0;
+        const freeMin = storeCfg?.free_delivery_min ?? 0;
+        const applyDelivery =
+          pickupType === "pickup_delivery" &&
+          fee > 0 &&
+          !(freeMin > 0 && subtotal >= freeMin);
+        finalTotalPrice = subtotal + (applyDelivery ? fee : 0);
+        isWeightConfirmed = true;
+      }
+    }
+  }
+
   const orderCode =
     "EC" +
     new Date().toISOString().slice(2, 4) +
@@ -138,15 +178,15 @@ export async function POST(request: Request) {
       customer_address: finalAddress,
       service_id: serviceId,
       service_name: serviceName,
-      quantity: 1,
+      quantity: finalQty,
       unit,
-      total_price: 0,
+      total_price: finalTotalPrice,
       pickup_type: pickupType,
       order_source: "online",
       status: "received",
       payment_status: "unpaid",
       payment_method: "cash",
-      is_weight_confirmed: false,
+      is_weight_confirmed: isWeightConfirmed,
       notes: combinedNotes || null,
     })
     .select("*")
@@ -154,6 +194,22 @@ export async function POST(request: Request) {
 
   if (orderError) {
     return NextResponse.json({ error: orderError.message }, { status: 500 });
+  }
+
+  // Kirim notifikasi Telegram ke pemilik toko jika telegram_chat_id diisi
+  const { data: storeTg } = await admin
+    .from("stores")
+    .select("name, telegram_chat_id")
+    .eq("id", storeId)
+    .maybeSingle();
+
+  if (storeTg?.telegram_chat_id) {
+    const methodLabel =
+      pickupType === "pickup_delivery" ? "Antar Jemput" : "Antar Sendiri";
+    await sendTelegramMessage(
+      storeTg.telegram_chat_id,
+      `🧺 <b>Pesanan Online Baru (#${orderCode})</b>\n• Toko: ${storeTg.name}\n• Pelanggan: <b>${name}</b> (${phone})\n• Layanan: ${serviceName} (${methodLabel})\n• Alamat: ${finalAddress}\n${combinedNotes ? `• Info: ${combinedNotes}` : ""}`
+    );
   }
 
   return NextResponse.json({ order });

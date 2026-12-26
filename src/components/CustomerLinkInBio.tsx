@@ -9,6 +9,7 @@ import {
   Clock,
   Home,
   MapPin,
+  Minus,
   Phone,
   Plus,
   QrCode,
@@ -46,6 +47,9 @@ interface PublicStoreInfo {
   slug: string;
   whatsapp: string;
   address: string;
+  maps_url?: string | null;
+  delivery_fee?: number;
+  free_delivery_min?: number;
 }
 
 export default function CustomerLinkInBio({ slug }: { slug: string }) {
@@ -75,6 +79,7 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
 
   // Form Order (Nyuci)
   const [selectedServiceId, setSelectedServiceId] = useState<string>("");
+  const [quantity, setQuantity] = useState<number>(1);
   const [pickupType, setPickupType] = useState<PickupType>("pickup_delivery");
   const [pickupSchedule, setPickupSchedule] = useState<string>("Secepatnya");
   const [orderName, setOrderName] = useState("");
@@ -212,6 +217,18 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
     [orders]
   );
 
+  const fixedItemTotal = useMemo(() => {
+    if (!selectedService || selectedService.unit === "kg") return 0;
+    const subtotal = Math.round(selectedService.price * quantity);
+    const fee = store?.delivery_fee ?? 0;
+    const freeMin = store?.free_delivery_min ?? 0;
+    const applyDelivery =
+      pickupType === "pickup_delivery" &&
+      fee > 0 &&
+      !(freeMin > 0 && subtotal >= freeMin);
+    return subtotal + (applyDelivery ? fee : 0);
+  }, [selectedService, quantity, pickupType, store]);
+
   const syncProfileState = (next: CustomerProfile) => {
     setProfile(next);
     setProfName(next.name);
@@ -324,6 +341,7 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
           notes: orderNotes.trim(),
           service_id: selectedService.id,
           service_name: selectedService.name,
+          quantity: selectedService.unit === "kg" ? 1 : quantity,
           unit: selectedService.unit,
           pickup_type: pickupType,
         }),
@@ -388,6 +406,7 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
 
   const openOrderWithService = (serviceId: string) => {
     setSelectedServiceId(serviceId);
+    setQuantity(1);
     setActiveTab("nyuci");
   };
 
@@ -623,14 +642,15 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                       </button>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("riwayat")}
-                    className="text-xs font-bold text-[#188B77] hover:underline inline-flex items-center gap-1"
-                  >
-                    <span>Lihat Detail</span>
-                    <ArrowRight className="w-3 h-3" />
-                  </button>
+                  {activeOrder && (
+                    <Link
+                      href={`/tiket/${activeOrder.order_code}`}
+                      className="text-xs font-bold text-[#188B77] hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>Buka Nota</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </Link>
+                  )}
                 </div>
 
                 {activeOrder ? (
@@ -737,7 +757,10 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                         <button
                           key={svc.id}
                           type="button"
-                          onClick={() => setSelectedServiceId(svc.id)}
+                          onClick={() => {
+                            setSelectedServiceId(svc.id);
+                            setQuantity(1);
+                          }}
                           className={`p-3 rounded-2xl text-left transition-all ${
                             active
                               ? "bg-[#FFF3B0] doobi-card-sm"
@@ -755,6 +778,39 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                     })}
                   </div>
                 </div>
+
+                {/* Jumlah Item / Paket (khusus non-kiloan) */}
+                {selectedService.unit !== "kg" && (
+                  <div className="bg-white rounded-2xl p-4 clean-card flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-[#1D243B]">
+                        Jumlah ({selectedService.unit})
+                      </p>
+                      <p className="text-[11px] text-[#5C6970]">
+                        Harga pasti tanpa perlu ditimbang
+                      </p>
+                    </div>
+                    <div className="inline-flex items-center gap-3 bg-[#F3F9F6] px-2.5 py-1 rounded-full border border-[#1D243B]">
+                      <button
+                        type="button"
+                        onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                        className="w-6 h-6 rounded-full bg-white border border-[#1D243B] flex items-center justify-center"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="text-sm font-bold w-6 text-center">
+                        {quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setQuantity((q) => q + 1)}
+                        className="w-6 h-6 rounded-full bg-[#7CE0CE] border border-[#1D243B] flex items-center justify-center"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* 2. Metode Pengiriman */}
                 <div className="bg-white rounded-2xl p-4 clean-card space-y-2.5">
@@ -804,13 +860,39 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                   </div>
 
                   {pickupType === "drop_off" && (
-                    <div className="p-3 rounded-xl bg-[#EAF4F0] border border-[#CFE0D9] text-xs space-y-0.5">
+                    <div className="p-3 rounded-xl bg-[#EAF4F0] border border-[#CFE0D9] text-xs space-y-1">
                       <p className="font-bold text-[#1D243B]">
                         Lokasi Toko: {store.name}
                       </p>
                       <p className="text-[#3D4E49]">{store.address}</p>
+                      {store.maps_url && (
+                        <a
+                          href={store.maps_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-bold text-[#187A69] hover:underline pt-0.5"
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                          <span>Buka Google Maps Toko →</span>
+                        </a>
+                      )}
                     </div>
                   )}
+
+                  {pickupType === "pickup_delivery" &&
+                    (store.delivery_fee ?? 0) > 0 && (
+                      <div className="p-2.5 rounded-xl bg-[#FFF3B0] border border-[#1D243B] text-[11px] font-semibold text-[#1D243B]">
+                        Ongkos Antar-Jemput:{" "}
+                        <strong>{formatRupiah(store.delivery_fee ?? 0)}</strong>
+                        {(store.free_delivery_min ?? 0) > 0 && (
+                          <span>
+                            {" "}
+                            (Gratis jika total ≥{" "}
+                            {formatRupiah(store.free_delivery_min ?? 0)})
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                   <input
                     type="text"
@@ -884,15 +966,32 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
 
                 <div className="bg-[#FFF3B0] rounded-2xl p-4 doobi-card flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-[11px] font-semibold text-[#5A5330]">
-                      Tarif {selectedService.name}
-                    </p>
-                    <p className="font-display text-sm font-bold text-[#1D243B]">
-                      {formatRupiah(selectedService.price)}/{selectedService.unit}
-                    </p>
-                    <p className="text-[10px] text-[#5A5330]">
-                      Total dihitung setelah ditimbang di toko
-                    </p>
+                    {selectedService.unit === "kg" ? (
+                      <>
+                        <p className="text-[11px] font-semibold text-[#5A5330]">
+                          Tarif {selectedService.name}
+                        </p>
+                        <p className="font-display text-sm font-bold text-[#1D243B]">
+                          {formatRupiah(selectedService.price)}/
+                          {selectedService.unit}
+                        </p>
+                        <p className="text-[10px] text-[#5A5330]">
+                          Total dihitung setelah ditimbang di toko
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-[11px] font-semibold text-[#5A5330]">
+                          Total Biaya ({quantity} {selectedService.unit})
+                        </p>
+                        <p className="font-display text-lg font-bold text-[#1D243B]">
+                          {formatRupiah(fixedItemTotal)}
+                        </p>
+                        <p className="text-[10px] text-[#5A5330]">
+                          Harga pasti • Bisa langsung bayar QRIS
+                        </p>
+                      </>
+                    )}
                   </div>
                   <button
                     type="submit"
@@ -939,9 +1038,12 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="text-sm font-bold text-[#1D243B]">
+                            <Link
+                              href={`/tiket/${ord.order_code}`}
+                              className="text-sm font-bold text-[#1D243B] hover:text-[#188B77] underline decoration-[#7CE0CE]"
+                            >
                               #{ord.order_code}
-                            </span>
+                            </Link>
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold border border-[#1D243B] ${meta.bg} ${meta.text}`}
                             >
