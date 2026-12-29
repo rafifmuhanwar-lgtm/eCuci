@@ -2,16 +2,22 @@ import React from "react";
 import Link from "next/link";
 import {
   ArrowRight,
+  BarChart3,
   CheckCircle2,
+  Coins,
   Crown,
+  QrCode,
+  Receipt,
   Sparkles,
   Store,
+  Users,
 } from "lucide-react";
 import {
   EcuciLogo,
   StorefrontIllustration,
   WashingMachineHeroIllustration,
 } from "./EcuciIllustrations";
+import { PoweredByKreaWords } from "./PoweredByKreaWords";
 
 export default function LandingPage() {
   return (
@@ -26,13 +32,16 @@ export default function LandingPage() {
               Fitur
             </a>
             <a href="#harga" className="hover:text-[#1D243B] transition-colors">
-              Paket SaaS
+              Harga
             </a>
             <a
               href="#cara-kerja"
               className="hover:text-[#1D243B] transition-colors"
             >
               Cara Kerja
+            </a>
+            <a href="#faq" className="hover:text-[#1D243B] transition-colors">
+              FAQ
             </a>
           </nav>
 
@@ -89,7 +98,7 @@ export default function LandingPage() {
           <div className="md:col-span-5">
             <div className="bg-[#F8FCFA] rounded-[28px] p-5 doobi-card space-y-4">
               <div className="flex items-center justify-between bg-white px-3.5 py-2 rounded-full border border-[#1D243B] text-xs font-bold">
-                <span className="text-[#5C6970]">ecuci.id/l/nama-toko</span>
+                <span className="text-[#5C6970]">ecuci.id/nama-toko</span>
                 <span className="px-2 py-0.5 rounded-full bg-[#D9F4EE] text-[#187A69] text-[10px]">
                   Link Bio
                 </span>
@@ -146,14 +155,15 @@ export default function LandingPage() {
                 <CheckCircle2 className="w-4 h-4 text-[#188B77] shrink-0 mt-0.5" />
                 <span>
                   Pantau progres cucian real-time (
-                  <em>Diterima → Dicuci → Disetrika → Selesai</em>).
+                  <em>Diproses → Siap Diambil / Antar → Selesai</em>) plus{" "}
+                  <strong>Nota Digital</strong> siap unduh/cetak.
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-[#188B77] shrink-0 mt-0.5" />
                 <span>
-                  Bayar praktis pakai <strong>QRIS</strong> dengan verifikasi
-                  otomatis.
+                  Bayar praktis di halaman <strong>QRIS Dinamis 24 Jam</strong>{" "}
+                  (bisa kirim foto bukti langsung jika ada kendala).
                 </span>
               </li>
             </ul>
@@ -187,11 +197,93 @@ export default function LandingPage() {
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-[#188B77] shrink-0 mt-0.5" />
                 <span>
-                  Catat transaksi manual walk-in, atur layanan, dan kirim update
-                  ke WhatsApp 1-klik.
+                  <strong>Kasir Manual &amp; Deposit Member:</strong> dukung
+                  berat desimal, bayar Lunas / DP / Bayar Nanti, serta potong
+                  saldo Deposit Member.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-[#188B77] shrink-0 mt-0.5" />
+                <span>
+                  <strong>Laporan Keuangan &amp; Upah Karyawan:</strong> grafik
+                  arus kas, rincian piutang, rekap upah mingguan, serta ekspor
+                  CSV &amp; Cetak PDF.
                 </span>
               </li>
             </ul>
+          </div>
+        </section>
+
+        {/* Fitur Lengkap Sistem eCuci */}
+        <section className="space-y-5">
+          <div className="text-center max-w-2xl mx-auto space-y-1">
+            <span className="inline-block px-3 py-1 rounded-full bg-[#E9E4FF] border border-[#1D243B] text-xs font-bold text-[#3D2C8D]">
+              Ekosistem Lengkap Siap Produksi
+            </span>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1D243B]">
+              Semua Fitur yang Sudah Tersedia di eCuci
+            </h2>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[
+              {
+                icon: QrCode,
+                bg: "bg-[#D9F4EE]",
+                title: "Checkout QRIS 24 Jam",
+                desc: "Nominal pas + kode unik otomatis, hitung mundur 24 jam, tombol batal instan, dan kirim foto bukti ke Telegram Admin.",
+              },
+              {
+                icon: Users,
+                bg: "bg-[#E9E4FF]",
+                title: "Deposit & Pelanggan",
+                desc: "Pelanggan offline & online tersimpan otomatis. Kelola saldo titipan Deposit Member dan potong langsung saat transaksi.",
+              },
+              {
+                icon: BarChart3,
+                bg: "bg-[#FFF3B0]",
+                title: "Laporan Keuangan + Grafik",
+                desc: "Grafik kas masuk vs pengeluaran, margin laba, rincian piutang + tagih WA, rekap upah mingguan, ekspor CSV & PDF.",
+              },
+              {
+                icon: Receipt,
+                bg: "bg-[#D9F4EE]",
+                title: "Nota Digital & Pengeluaran",
+                desc: "Setiap order punya tiket digital (/tiket/kode) siap unduh PNG/cetak, plus catat, edit, dan hapus pengeluaran toko.",
+              },
+              {
+                icon: Coins,
+                bg: "bg-[#FFF3B0]",
+                title: "Settlement H+1 & Potong Saldo",
+                desc: "Transparansi saldo kliring H+1 vs siap ditarik dengan kalkulator fee. Top up token & upgrade Pro bisa potong saldo langsung.",
+              },
+              {
+                icon: Store,
+                bg: "bg-[#E9E4FF]",
+                title: "Smart Reminder & Ongkir",
+                desc: "Pengingat otomatis cucian perlu ditimbang & siap diambil, atur ongkos antar-jemput, gratis ongkir, dan pin Google Maps.",
+              },
+            ].map((feat) => {
+              const Icon = feat.icon;
+              return (
+                <div
+                  key={feat.title}
+                  className="bg-white rounded-3xl p-5 doobi-card-sm space-y-2.5"
+                >
+                  <div
+                    className={`w-10 h-10 rounded-xl ${feat.bg} border border-[#1D243B] flex items-center justify-center`}
+                  >
+                    <Icon className="w-5 h-5 text-[#1D243B]" />
+                  </div>
+                  <h3 className="font-display text-base font-bold text-[#1D243B]">
+                    {feat.title}
+                  </h3>
+                  <p className="text-xs text-[#3D4E49] leading-relaxed">
+                    {feat.desc}
+                  </p>
+                </div>
+              );
+            })}
           </div>
         </section>
 
@@ -339,18 +431,151 @@ export default function LandingPage() {
             ))}
           </div>
         </section>
+
+        {/* FAQ Section */}
+        <section id="faq" className="space-y-5">
+          <div className="text-center max-w-xl mx-auto space-y-1">
+            <span className="inline-block px-3 py-1 rounded-full bg-[#FFF3B0] border border-[#1D243B] text-xs font-bold text-[#1D243B]">
+              FAQ
+            </span>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1D243B]">
+              Pertanyaan yang Sering Diajukan
+            </h2>
+          </div>
+
+          <div className="space-y-3 max-w-3xl mx-auto">
+            {[
+              {
+                q: "Apakah pelanggan harus membuat akun atau download aplikasi?",
+                a: "Tidak perlu. Pelanggan cukup membuka Link-in-Bio toko kamu, isi Nama, Nomor HP, dan Alamat sekali saja. Data tersimpan otomatis di browser dan database untuk pesanan berikutnya.",
+              },
+              {
+                q: "Apa bedanya Mode Free dan Mode Langganan Pro?",
+                a: "Mode Free gratis selamanya (Rp0/bln) dengan biaya layanan 2% saat penarikan saldo dan penggunaan Token Poin untuk kasir manual. Mode Pro (Rp99.000/30 hari) bebas biaya penarikan saldo (0%) dan langsung dapat bonus 1.000 Token Poin.",
+              },
+              {
+                q: "Bagaimana cara kerja Token Poin di kasir manual?",
+                a: "Setiap pencatatan order baru lewat kasir manual menggunakan 2 Token Poin. Isi ulang token minimal Rp1.000 (10 poin) dan bisa dibayar lewat QRIS maupun fitur Potong Saldo toko.",
+              },
+              {
+                q: "Bagaimana alur pembayaran QRIS dan Settlement H+1?",
+                a: "Setiap tagihan QRIS memiliki nominal pas + kode unik dan berlaku 24 jam. Setelah pelanggan bayar dan terkonfirmasi otomatis (Payhook), dana masuk ke Saldo Settlement H+1 selama 24 jam sebelum otomatis berpindah ke Saldo Siap Ditarik.",
+              },
+              {
+                q: "Bagaimana jika pelanggan sudah transfer QRIS tapi belum otomatis terkonfirmasi?",
+                a: "Di halaman pembayaran QRIS tersedia tombol 'Saya Sudah Bayar' dan form unggah foto bukti langsung dari kamera atau galeri. Bukti langsung terkirim ke Telegram Admin untuk diverifikasi 1-klik.",
+              },
+              {
+                q: "Apakah mendukung pelanggan langganan bulanan / Deposit Member?",
+                a: "Ya. Pemilik dapat mengisi saldo Deposit Member untuk tiap pelanggan dan langsung memilih metode bayar Deposit saat membuat pesanan di kasir manual.",
+              },
+            ].map((item) => (
+              <details
+                key={item.q}
+                className="group bg-white rounded-2xl p-4 sm:p-5 doobi-card-sm"
+              >
+                <summary className="list-none cursor-pointer flex items-center justify-between gap-3 font-display text-sm sm:text-base font-bold text-[#1D243B]">
+                  <span>{item.q}</span>
+                  <span className="w-7 h-7 shrink-0 rounded-full bg-[#D9F4EE] border border-[#1D243B] flex items-center justify-center text-xs font-bold group-open:rotate-45 transition-transform">
+                    +
+                  </span>
+                </summary>
+                <p className="text-xs sm:text-sm text-[#3D4E49] leading-relaxed pt-3 mt-3 border-t border-[#EFF5F2]">
+                  {item.a}
+                </p>
+              </details>
+            ))}
+          </div>
+        </section>
       </main>
 
-      <footer className="border-t border-[#D4E6DF] bg-white/60 py-6 mt-10">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#5C6970]">
-          <EcuciLogo size="sm" />
-          <p>eCuci — Platform Link-in-Bio & Manajemen Laundry</p>
-          <Link
-            href="/admin/login"
-            className="font-semibold text-[#1D243B] hover:text-[#188B77]"
-          >
-            Login Pemilik (Google)
-          </Link>
+      <footer className="bg-[#1D243B] text-white rounded-t-[32px] mt-14 pt-12 pb-8">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 space-y-8">
+          <div className="grid sm:grid-cols-12 gap-8 items-start">
+            <div className="sm:col-span-6 space-y-4">
+              <div className="inline-flex items-center px-3.5 py-2 rounded-2xl bg-white border-[1.5px] border-[#7CE0CE]">
+                <EcuciLogo size="sm" />
+              </div>
+              <p className="text-xs sm:text-sm text-[#B8C7C2] leading-relaxed max-w-md">
+                Platform Link-in-Bio, kasir pintar, deposit member, nota
+                digital, dan pembayaran QRIS otomatis untuk usaha laundry modern
+                di Indonesia.
+              </p>
+              <div className="flex justify-start">
+                <PoweredByKreaWords />
+              </div>
+            </div>
+
+            <div className="sm:col-span-3 space-y-3 text-xs">
+              <p className="font-display text-sm font-bold text-[#FFF3B0]">
+                Produk &amp; Akses
+              </p>
+              <ul className="space-y-2 text-[#CFE0D9]">
+                <li>
+                  <a href="#fitur" className="hover:text-white transition-colors">
+                    Fitur Lengkap
+                  </a>
+                </li>
+                <li>
+                  <a href="#harga" className="hover:text-white transition-colors">
+                    Paket Free &amp; Pro
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="#cara-kerja"
+                    className="hover:text-white transition-colors"
+                  >
+                    Cara Kerja
+                  </a>
+                </li>
+                <li>
+                  <a href="#faq" className="hover:text-white transition-colors">
+                    FAQ
+                  </a>
+                </li>
+                <li>
+                  <Link
+                    href="/admin/login"
+                    className="text-[#7CE0CE] font-bold hover:underline"
+                  >
+                    Login Pemilik (Google) →
+                  </Link>
+                </li>
+              </ul>
+            </div>
+
+            <div className="sm:col-span-3 space-y-3 text-xs">
+              <p className="font-display text-sm font-bold text-[#FFF3B0]">
+                Legal &amp; Kepatuhan
+              </p>
+              <ul className="space-y-2 text-[#CFE0D9]">
+                <li>
+                  <Link
+                    href="/privasi"
+                    className="hover:text-white transition-colors"
+                  >
+                    Kebijakan Privasi
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/syarat-ketentuan"
+                    className="hover:text-white transition-colors"
+                  >
+                    Syarat &amp; Ketentuan
+                  </Link>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-[#9EB2AC]">
+            <p>© 2026 eCuci — Platform Link-in-Bio &amp; Manajemen Laundry.</p>
+            <span className="px-3 py-1 rounded-full bg-white/10 text-[#D9F4EE] font-semibold">
+              Dibangun untuk UMKM Laundry Indonesia
+            </span>
+          </div>
         </div>
       </footer>
     </div>
