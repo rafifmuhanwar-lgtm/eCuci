@@ -5,8 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import {
+  ArrowLeft,
   ArrowRight,
+  Banknote,
+  BarChart3,
   Bell,
+  ChevronRight,
   Clock,
   Coins,
   Copy,
@@ -14,25 +18,37 @@ import {
   Download,
   ExternalLink,
   Home,
+  Landmark,
   LogOut,
+  MapPin,
   MessageCircle,
+  Minus,
   Package,
   Pencil,
   Plus,
+  PlusCircle,
+  Printer,
   QrCode,
+  Receipt,
+  Scale,
   Search,
   Settings,
   Shirt,
+  Store,
   Trash2,
   TrendingUp,
   Users,
   Wallet,
   X,
+  XCircle,
 } from "lucide-react";
 import {
   EcuciLogo,
+  ServiceFlatIcon,
   StorefrontIllustration,
 } from "./EcuciIllustrations";
+import { IdrInput } from "./IdrInput";
+import { PoweredByKreaWords } from "./PoweredByKreaWords";
 import {
   CustomerProfile,
   ExpenseRecord,
@@ -49,13 +65,100 @@ import {
 } from "@/lib/types";
 import { createClient } from "@/lib/supabase/client";
 
-type AdminTab = "beranda" | "pesanan" | "pelanggan" | "keuangan" | "pengaturan";
-type OrderFilter = "all" | "active" | "ready" | "unpaid";
+type AdminTab =
+  | "beranda"
+  | "buat_pesanan"
+  | "layanan"
+  | "pesanan"
+  | "pelanggan"
+  | "keuangan"
+  | "pengeluaran"
+  | "deposit_member"
+  | "pengaturan";
+type OrderFilter = "all" | "active" | "unweighed" | "ready" | "unpaid" | "cancelled";
+
+const DAILY_MOTIVATIONS = [
+  "Cucian rapi, pelanggan senang, rezeki lancar.",
+  "Pelayanan ramah hari ini adalah langganan setia esok hari.",
+  "Sedikit demi sedikit, omzet tumbuh jadi bukit.",
+  "Setiap kilo cucian adalah amanah yang bernilai berkah.",
+  "Kualitas bersih & wangi bikin pelanggan balik lagi.",
+  "Semangat melayani, rezeki tak pernah salah alamat.",
+  "Konsisten hari ini, panen hasil luar biasa nanti.",
+  "Pelanggan puas adalah promosi terbaik untuk usaha kita.",
+  "Kerja tulus, hasil mulus, usaha terus melaju.",
+  "Satu senyuman kasir membuka pintu orderan berikutnya.",
+  "Rapi lipatannya, rapi juga catatan keuangannya.",
+  "Hari baru, peluang baru, semangat jemput rezeki.",
+  "Ketelitian kecil hari ini membangun nama besar besok.",
+  "Bisnis kuat lahir dari pelayanan yang tak pernah setengah hati.",
+  "Terus bergerak, setiap transaksi mendekatkan pada target.",
+  "Wangi yang tahan lama bikin pelanggan selalu ingat toko kita.",
+  "Jangan tunggu ramai untuk rapi, rapi dulu baru ramai.",
+  "Usaha tidak pernah mengkhianati ketekunan pemiliknya.",
+  "Fokus pada kepuasan pelanggan, profit akan mengikuti.",
+  "Satu pelanggan puas bisa membawa sepuluh pelanggan baru.",
+  "Tetap semangat, setiap proses sedang membentuk kesuksesanmu.",
+  "Mulai dengan niat baik, akhiri hari dengan syukur.",
+  "Kecepatan & kebersihan adalah kunci menang di hati pelanggan.",
+  "Catat rapi setiap rupiah, usaha kecil pun terasa profesional.",
+  "Pelayanan tepat waktu bikin kepercayaan tumbuh kuat.",
+  "Hari ini lebih baik dari kemarin, besok lebih maju lagi.",
+  "Jaga kualitas, rezeki akan menjaga usahamu.",
+  "Langkah kecil yang konsisten selalu mengalahkan rencana besar yang tertunda.",
+  "Semangat terus, laundry kamu makin dikenal banyak orang!",
+  "Lelahmu hari ini adalah cerita suksesmu di masa depan.",
+  "Syukuri orderan hari ini, siapkan diri untuk orderan lebih besar.",
+] as const;
+
+const INDONESIAN_BANKS = [
+  "BCA",
+  "BRI",
+  "BNI",
+  "Mandiri",
+  "BSI (Bank Syariah Indonesia)",
+  "CIMB Niaga",
+  "Bank Danamon",
+  "Permata Bank",
+  "BTN",
+  "OCBC NISP",
+  "Bank Jago",
+  "SeaBank",
+  "Bank Neo Commerce (BNC)",
+  "Allo Bank",
+  "Blu by BCA Digital",
+  "Bank Mega",
+  "Panin Bank",
+  "Maybank Indonesia",
+  "BTPN / Jenius",
+  "DANA",
+  "OVO",
+  "GoPay",
+  "ShopeePay",
+  "LinkAja",
+  "Lainnya",
+] as const;
+
+const sanitizeDecimalInput = (raw: string): string => {
+  const cleaned = raw.replace(/[^0-9.,]/g, "");
+  const match = cleaned.match(/^(\d*)([.,](\d{0,2})?)?/);
+  if (!match) return "";
+  return `${match[1] ?? ""}${match[2] ?? ""}`;
+};
+
+const parseDecimalQty = (val: string, fallback = 0): number => {
+  const num = Number(val.replace(",", "."));
+  return Number.isFinite(num) && num > 0
+    ? Math.round(num * 100) / 100
+    : fallback;
+};
 
 export default function OwnerDashboard({
   ownerEmail,
+  ownerName,
 }: {
   ownerEmail?: string | null;
+  ownerName?: string | null;
 }) {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -66,6 +169,16 @@ export default function OwnerDashboard({
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
+  const [settlementBalance, setSettlementBalance] = useState(0);
+  const [settlementIntents, setSettlementIntents] = useState<
+    {
+      id: string;
+      order_id: string | null;
+      base_amount: number;
+      paid_at: string;
+      release_at: string;
+    }[]
+  >([]);
   const [origin, setOrigin] = useState("https://ecuci.id");
   const [nowMs, setNowMs] = useState<number>(0);
   const [hasNewOrder, setHasNewOrder] = useState(false);
@@ -89,6 +202,11 @@ export default function OwnerDashboard({
   );
   const [saasQrisImg, setSaasQrisImg] = useState("");
   const [depositAmount, setDepositAmount] = useState("5000");
+  const [payingWithBalance, setPayingWithBalance] = useState(false);
+  const [balanceConfirmModal, setBalanceConfirmModal] = useState<{
+    intentType: "token_deposit" | "subscription";
+    amount: number;
+  } | null>(null);
 
   // Withdraw Form
   const [wdAmount, setWdAmount] = useState("");
@@ -100,16 +218,41 @@ export default function OwnerDashboard({
   // Order Search & Filter
   const [searchQuery, setSearchQuery] = useState("");
   const [orderFilter, setOrderFilter] = useState<OrderFilter>("all");
+  const [orderTimeFilter, setOrderTimeFilter] = useState<
+    "all" | "today" | "7d"
+  >("all");
+  const [orderSort, setOrderSort] = useState<
+    "newest" | "oldest" | "unpaid_first"
+  >("newest");
 
-  // Modal Tambah Pesanan Manual (Walk-in, potong 2 token poin)
-  const [newOrderOpen, setNewOrderOpen] = useState(false);
+  // Deposit Member Modal
+  const [depositModalCustomer, setDepositModalCustomer] =
+    useState<CustomerProfile | null>(null);
+  const [depositMemberAmount, setDepositMemberAmount] = useState("50000");
+  const [savingMemberDeposit, setSavingMemberDeposit] = useState(false);
+
+  // Tarif Upah Karyawan Mingguan (disimpan di localStorage)
+  const [wageRateKg, setWageRateKg] = useState("1500");
+  const [wageRateUnit, setWageRateUnit] = useState("2000");
+
+  // Halaman Tambah Pesanan Manual (3 Langkah: 1. Pelanggan, 2. Feed Layanan, 3. Atur Detail)
+  const [walkStep, setWalkStep] = useState<1 | 2 | 3>(1);
+  const [custSearch, setCustSearch] = useState("");
+  const [serviceSearch, setServiceSearch] = useState("");
   const [walkName, setWalkName] = useState("");
   const [walkPhone, setWalkPhone] = useState("");
   const [walkAddress, setWalkAddress] = useState("");
   const [walkServiceId, setWalkServiceId] = useState("");
   const [walkQty, setWalkQty] = useState("3");
   const [walkPickup, setWalkPickup] = useState<PickupType>("drop_off");
-  const [walkPaid, setWalkPaid] = useState(false);
+  const [walkPayOption, setWalkPayOption] = useState<"paid" | "dp" | "unpaid">(
+    "unpaid"
+  );
+  const [walkDpAmount, setWalkDpAmount] = useState("10000");
+  const [walkPayMethod, setWalkPayMethod] = useState<
+    "cash" | "qris_escrow" | "deposit"
+  >("cash");
+  const [walkSubmitting, setWalkSubmitting] = useState(false);
 
   // Edit Berat / Harga Order
   const [editingOrder, setEditingOrder] = useState<LaundryOrder | null>(null);
@@ -119,14 +262,38 @@ export default function OwnerDashboard({
   // Pengeluaran
   const [expTitle, setExpTitle] = useState("");
   const [expAmount, setExpAmount] = useState("");
+  const [editingExpId, setEditingExpId] = useState<string | null>(null);
 
-  // Tambah Layanan Baru
-  const [newSvcName, setNewSvcName] = useState("");
-  const [newSvcPrice, setNewSvcPrice] = useState("");
-  const [newSvcUnit, setNewSvcUnit] = useState<"kg" | "item" | "paket">("kg");
-  const [newSvcIcon, setNewSvcIcon] = useState<
+  // Halaman Layanan (Grid & Modal Tambah/Edit)
+  const [svcManageSearch, setSvcManageSearch] = useState("");
+  const [svcModalOpen, setSvcModalOpen] = useState(false);
+
+  // Halaman Pengaturan (Feed Menu -> Sub-halaman)
+  const [settingsSection, setSettingsSection] = useState<
+    "menu" | "toko" | "link_bio" | "ongkir" | "rekening" | "laporan" | "paket"
+  >("menu");
+  const [financeSection, setFinanceSection] = useState<
+    "menu" | "withdraw" | "topup" | "settlement"
+  >("menu");
+  const [reportPeriod, setReportPeriod] = useState<
+    "today" | "7d" | "month" | "all" | "custom"
+  >("month");
+  const [reportStartDate, setReportStartDate] = useState("");
+  const [reportEndDate, setReportEndDate] = useState("");
+  const [activeChartDay, setActiveChartDay] = useState<number | null>(null);
+  const [editingSvcId, setEditingSvcId] = useState<string | null>(null);
+  const [svcName, setSvcName] = useState("");
+  const [svcDurationNum, setSvcDurationNum] = useState("2");
+  const [svcDurationUnit, setSvcDurationUnit] = useState<"Hari" | "Jam">(
+    "Hari"
+  );
+  const [svcPrice, setSvcPrice] = useState("");
+  const [svcUnit, setSvcUnit] = useState<"kg" | "item" | "paket">("kg");
+  const [svcIcon, setSvcIcon] = useState<
     "shirt" | "washer" | "bolt" | "scooter"
   >("shirt");
+  const [svcActive, setSvcActive] = useState(true);
+  const [svcSaving, setSvcSaving] = useState(false);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -158,6 +325,8 @@ export default function OwnerDashboard({
       if (svcs[0]) setWalkServiceId((prev) => prev || svcs[0].id);
       setExpenses(data.expenses ?? []);
       setWithdrawals(data.withdrawals ?? []);
+      setSettlementBalance(Number(data.settlement_balance ?? 0));
+      setSettlementIntents(data.settlement_intents ?? []);
 
       if (data.store) {
         setWdBank(data.store.payout_bank ?? "");
@@ -165,7 +334,7 @@ export default function OwnerDashboard({
         setWdAccName(data.store.payout_account_name ?? "");
       }
     } catch {
-      showToast("Gagal memuat data dari Supabase.");
+      showToast("Gagal memuat data. sedang memuat ulang...");
     } finally {
       setLoading(false);
     }
@@ -198,7 +367,7 @@ export default function OwnerDashboard({
         ).then((r) => r.json());
         if (res.intent?.status === "PAID") {
           setSaasQrisIntent(res.intent);
-          showToast("Pembayaran dikonfirmasi Payhook!");
+          showToast("Pembayaran berhasil!");
           loadDashboardData();
         }
       } catch {
@@ -217,11 +386,14 @@ export default function OwnerDashboard({
   const storeShareUrl = store ? `${origin}/${store.slug}` : "";
 
   const metrics = useMemo(() => {
-    const omzet = orders.reduce((acc, o) => acc + (o.total_price || 0), 0);
-    const paid = orders
+    const validOrders = orders.filter((o) => o.status !== "cancelled");
+    const omzet = validOrders.reduce((acc, o) => acc + (o.total_price || 0), 0);
+    const paid = validOrders
       .filter((o) => o.payment_status === "paid")
       .reduce((acc, o) => acc + (o.total_price || 0), 0);
-    const unpaidOrders = orders.filter((o) => o.payment_status === "unpaid");
+    const unpaidOrders = validOrders.filter(
+      (o) => o.payment_status === "unpaid"
+    );
     const piutang = unpaidOrders.reduce(
       (acc, o) => acc + (o.total_price || 0),
       0
@@ -238,8 +410,26 @@ export default function OwnerDashboard({
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return orders.filter((o) => {
-      if (orderFilter === "active" && o.status === "completed") return false;
+    const refMs = nowMs || Date.now();
+    const d = new Date(refMs);
+    const startToday = new Date(
+      d.getFullYear(),
+      d.getMonth(),
+      d.getDate()
+    ).getTime();
+    const start7d = startToday - 6 * 86400000;
+
+    const list = orders.filter((o) => {
+      if (
+        orderFilter === "active" &&
+        (o.status === "completed" || o.status === "cancelled")
+      )
+        return false;
+      if (
+        orderFilter === "unweighed" &&
+        (o.is_weight_confirmed !== false || o.status === "cancelled")
+      )
+        return false;
       if (
         orderFilter === "ready" &&
         o.status !== "ready" &&
@@ -248,6 +438,15 @@ export default function OwnerDashboard({
         return false;
       if (orderFilter === "unpaid" && o.payment_status !== "unpaid")
         return false;
+      if (orderFilter === "cancelled" && o.status !== "cancelled")
+        return false;
+
+      if (orderTimeFilter !== "all") {
+        const createdMs = new Date(o.created_at).getTime();
+        if (orderTimeFilter === "today" && createdMs < startToday) return false;
+        if (orderTimeFilter === "7d" && createdMs < start7d) return false;
+      }
+
       if (!q) return true;
       return (
         o.order_code.toLowerCase().includes(q) ||
@@ -255,7 +454,23 @@ export default function OwnerDashboard({
         o.customer_phone.toLowerCase().includes(q)
       );
     });
-  }, [orders, searchQuery, orderFilter]);
+
+    return [...list].sort((a, b) => {
+      if (orderSort === "oldest") {
+        return (
+          new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+        );
+      }
+      if (orderSort === "unpaid_first") {
+        const aUnpaid = a.payment_status === "unpaid" ? 0 : 1;
+        const bUnpaid = b.payment_status === "unpaid" ? 0 : 1;
+        if (aUnpaid !== bUnpaid) return aUnpaid - bUnpaid;
+      }
+      return (
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+    });
+  }, [orders, searchQuery, orderFilter, orderTimeFilter, orderSort, nowMs]);
 
   const handleCreateStore = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -327,6 +542,10 @@ export default function OwnerDashboard({
         showToast(data.error ?? "Gagal membuat tagihan QRIS.");
         return;
       }
+      if (data.intent?.id) {
+        router.push(`/bayar/${data.intent.id}?returnTo=/admin`);
+        return;
+      }
       setSaasQrisIntent(data.intent);
       if (data.qris_payload) {
         const img = await QRCode.toDataURL(data.qris_payload, {
@@ -340,6 +559,44 @@ export default function OwnerDashboard({
       }
     } catch {
       showToast("Gagal membuat tagihan QRIS.");
+    }
+  };
+
+  const handlePayWithBalance = async (
+    intentType: "token_deposit" | "subscription",
+    amount?: number
+  ) => {
+    setPayingWithBalance(true);
+    try {
+      const res = await fetch("/api/admin/pay-with-balance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          intent_type: intentType,
+          amount,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error ?? "Gagal memproses potong saldo.");
+        return;
+      }
+      if (data.store) {
+        setStore(data.store);
+      }
+      await loadDashboardData();
+      setBalanceConfirmModal(null);
+      showToast(
+        intentType === "subscription"
+          ? `Upgrade Pro aktif! Saldo terpotong ${formatRupiah(
+              data.deducted
+            )} (+${data.tokens_added} Poin).`
+          : `Top up +${data.tokens_added} Poin berhasil via potong saldo!`
+      );
+    } catch {
+      showToast("Gagal memproses potong saldo.");
+    } finally {
+      setPayingWithBalance(false);
     }
   };
 
@@ -403,50 +660,175 @@ export default function OwnerDashboard({
     showToast(next === "paid" ? "Ditandai Lunas (Cash)" : "Ditandai Belum Lunas");
   };
 
+  const matchingCustomers = useMemo(() => {
+    const q = custSearch.trim().toLowerCase();
+    if (!q) return customers.slice(0, 5);
+    return customers
+      .filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          c.phone.toLowerCase().includes(q)
+      )
+      .slice(0, 8);
+  }, [customers, custSearch]);
+
+  const matchingServices = useMemo(() => {
+    const q = serviceSearch.trim().toLowerCase();
+    if (!q) return services;
+    return services.filter((s) => s.name.toLowerCase().includes(q));
+  }, [services, serviceSearch]);
+
+  const walkTotal = useMemo(() => {
+    const svc = services.find((s) => s.id === walkServiceId) ?? services[0];
+    if (!svc) return 0;
+    const qty = Math.max(0.1, parseDecimalQty(walkQty, 0));
+    const subtotal = Math.round(svc.price * qty);
+    const fee = store?.delivery_fee ?? 0;
+    const freeMin = store?.free_delivery_min ?? 0;
+    const applyDelivery =
+      walkPickup === "pickup_delivery" &&
+      fee > 0 &&
+      !(freeMin > 0 && subtotal >= freeMin);
+    return subtotal + (applyDelivery ? fee : 0);
+  }, [services, walkServiceId, walkQty, walkPickup, store]);
+
+  const openCreateOrderPage = () => {
+    setWalkStep(1);
+    setCustSearch("");
+    setServiceSearch("");
+    setActiveTab("buat_pesanan");
+  };
+
+  const handleSelectQuickCustomer = (c: CustomerProfile) => {
+    setWalkName(c.name);
+    setWalkPhone(c.phone);
+    setWalkAddress(c.address);
+    setCustSearch("");
+    setWalkStep(2);
+  };
+
+  const handleProceedNewCustomer = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!walkName.trim()) {
+      showToast("Nama pelanggan wajib diisi.");
+      return;
+    }
+    setWalkStep(2);
+  };
+
   const handleCreateWalkInOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     const svc = services.find((s) => s.id === walkServiceId) ?? services[0];
     if (!svc) return;
-    const qty = Math.max(0.5, Number(walkQty) || 1);
-    const total = Math.round(svc.price * qty);
+    const qty = Math.max(0.1, parseDecimalQty(walkQty, 1));
+    const dpVal =
+      walkPayOption === "dp"
+        ? Math.min(walkTotal, Math.max(1000, Math.round(Number(walkDpAmount) || 0)))
+        : 0;
 
-    const res = await fetch("/api/admin/orders", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        customer_name: walkName.trim(),
-        customer_phone: walkPhone.trim(),
-        customer_address: walkAddress.trim(),
-        service_id: svc.id,
-        service_name: svc.name,
-        quantity: qty,
-        unit: svc.unit,
-        total_price: total,
-        pickup_type: walkPickup,
-        payment_status: walkPaid ? "paid" : "unpaid",
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      showToast(data.error ?? "Gagal menambah pesanan.");
-      if (res.status === 402) {
-        setNewOrderOpen(false);
-        setActiveTab("keuangan");
+    setWalkSubmitting(true);
+    try {
+      const res = await fetch("/api/admin/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customer_name: walkName.trim(),
+          customer_phone: walkPhone.trim(),
+          customer_address: walkAddress.trim(),
+          service_id: svc.id,
+          service_name: svc.name,
+          quantity: qty,
+          unit: svc.unit,
+          total_price: walkTotal,
+          pickup_type: walkPickup,
+          payment_option: walkPayOption,
+          paid_amount: dpVal,
+          payment_method:
+            walkPayOption === "unpaid" ? "cash" : walkPayMethod,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error ?? "Gagal menambah pesanan.");
+        if (res.status === 402) {
+          setActiveTab("keuangan");
+        }
+        return;
       }
-      return;
-    }
 
-    setOrders((prev) => [data.order, ...prev]);
-    setStore((prev) =>
-      prev ? { ...prev, token_points: data.token_points } : prev
-    );
-    setWalkName("");
-    setWalkPhone("");
-    setWalkAddress("");
-    setWalkQty("3");
-    setWalkPaid(false);
-    setNewOrderOpen(false);
-    showToast(`Pesanan #${data.order.order_code} tersimpan (-2 Token Poin)`);
+      const shouldShowQris =
+        walkPayOption !== "unpaid" && walkPayMethod === "qris_escrow";
+
+      if (!shouldShowQris) {
+        setOrders((prev) => [data.order, ...prev]);
+      }
+      if (data.customer) {
+        setCustomers((prev) => {
+          const exists = prev.some(
+            (c) =>
+              (c.id && data.customer.id && c.id === data.customer.id) ||
+              c.phone === data.customer.phone
+          );
+          if (exists) {
+            return prev.map((c) =>
+              (c.id && data.customer.id && c.id === data.customer.id) ||
+              c.phone === data.customer.phone
+                ? data.customer
+                : c
+            );
+          }
+          return [data.customer, ...prev];
+        });
+      }
+      setStore((prev) =>
+        prev ? { ...prev, token_points: data.token_points } : prev
+      );
+
+      setWalkName("");
+      setWalkPhone("");
+      setWalkAddress("");
+      setWalkQty("3");
+      setWalkPayOption("unpaid");
+      setWalkDpAmount("10000");
+      setWalkPayMethod("cash");
+      setCustSearch("");
+      if (!shouldShowQris) {
+        setActiveTab("pesanan");
+        showToast(`Pesanan #${data.order.order_code} tersimpan (-2 Token Poin)`);
+      }
+
+      if (shouldShowQris) {
+        const qRes = await fetch("/api/payment/qris/create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            intent_type: "order",
+            order_id: data.order.id,
+            ...(walkPayOption === "dp" ? { amount: dpVal } : {}),
+          }),
+        });
+        const qData = await qRes.json();
+        if (qRes.ok && qData.intent?.id) {
+          router.push(`/bayar/${qData.intent.id}?returnTo=/admin`);
+          return;
+        }
+        if (qRes.ok && qData.intent) {
+          setSaasQrisIntent(qData.intent);
+          if (qData.qris_payload) {
+            const img = await QRCode.toDataURL(qData.qris_payload, {
+              width: 280,
+              margin: 2,
+              color: { dark: "#1D243B", light: "#FFFFFF" },
+            });
+            setSaasQrisImg(img);
+          } else {
+            setSaasQrisImg("");
+          }
+        }
+      }
+    } finally {
+      setWalkSubmitting(false);
+    }
   };
 
   const openEditOrder = (ord: LaundryOrder) => {
@@ -456,11 +838,12 @@ export default function OwnerDashboard({
   };
 
   const handleEditQtyChange = (val: string) => {
-    setEditQty(val);
+    const sanitized = sanitizeDecimalInput(val);
+    setEditQty(sanitized);
     if (!editingOrder || !store) return;
     const svc = services.find((s) => s.name === editingOrder.service_name);
-    const num = Number(val);
-    if (svc && !Number.isNaN(num) && num > 0) {
+    const num = parseDecimalQty(sanitized, 0);
+    if (svc && num > 0) {
       const subtotal = Math.round(svc.price * num);
       const fee = store.delivery_fee ?? 0;
       const freeMin = store.free_delivery_min ?? 0;
@@ -475,7 +858,7 @@ export default function OwnerDashboard({
   const handleSaveEditOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingOrder) return;
-    const qty = Math.max(0.5, Number(editQty) || editingOrder.quantity);
+    const qty = Math.max(0.1, parseDecimalQty(editQty, editingOrder.quantity));
     const total = Math.max(0, Math.round(Number(editPrice) || 0));
     const res = await fetch("/api/admin/orders", {
       method: "PATCH",
@@ -518,10 +901,40 @@ export default function OwnerDashboard({
 
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!expTitle.trim() || Number(expAmount) <= 0) {
+      showToast("Keperluan dan nominal pengeluaran wajib diisi.");
+      return;
+    }
+
+    if (editingExpId) {
+      const res = await fetch("/api/admin/expenses", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editingExpId,
+          title: expTitle.trim(),
+          amount: Number(expAmount),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.expense) {
+        setExpenses((prev) =>
+          prev.map((x) => (x.id === editingExpId ? data.expense : x))
+        );
+        setEditingExpId(null);
+        setExpTitle("");
+        setExpAmount("");
+        showToast("Pengeluaran diperbarui!");
+      } else {
+        showToast(data.error ?? "Gagal memperbarui pengeluaran.");
+      }
+      return;
+    }
+
     const res = await fetch("/api/admin/expenses", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: expTitle, amount: Number(expAmount) }),
+      body: JSON.stringify({ title: expTitle.trim(), amount: Number(expAmount) }),
     });
     const data = await res.json();
     if (res.ok && data.expense) {
@@ -529,54 +942,126 @@ export default function OwnerDashboard({
       setExpTitle("");
       setExpAmount("");
       showToast("Pengeluaran dicatat!");
-    }
-  };
-
-  const handleAddService = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const res = await fetch("/api/admin/services", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: newSvcName,
-        price: Number(newSvcPrice),
-        unit: newSvcUnit,
-        icon_key: newSvcIcon,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok && data.service) {
-      setServices((prev) => [...prev, data.service]);
-      setNewSvcName("");
-      setNewSvcPrice("");
-      showToast(`Layanan "${data.service.name}" ditambahkan!`);
     } else {
-      showToast(data.error ?? "Gagal menambah layanan.");
+      showToast(data.error ?? "Gagal mencatat pengeluaran.");
     }
   };
 
-  const handlePriceChange = async (svc: ServiceItem, price: number) => {
-    setServices((prev) =>
-      prev.map((s) => (s.id === svc.id ? { ...s, price } : s))
-    );
-    await fetch("/api/admin/services", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: svc.id, price, unit: svc.unit }),
-    });
+  const handleStartEditExpense = (exp: ExpenseRecord) => {
+    setEditingExpId(exp.id);
+    setExpTitle(exp.title);
+    setExpAmount(String(exp.amount));
   };
 
-  const handleToggleService = async (svc: ServiceItem) => {
-    const nextActive = !svc.is_active;
-    setServices((prev) =>
-      prev.map((s) => (s.id === svc.id ? { ...s, is_active: nextActive } : s))
-    );
-    await fetch("/api/admin/services", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: svc.id, is_active: nextActive }),
+  const handleCancelEditExpense = () => {
+    setEditingExpId(null);
+    setExpTitle("");
+    setExpAmount("");
+  };
+
+  const handleDeleteExpense = async (id: string) => {
+    const res = await fetch(`/api/admin/expenses?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
     });
-    showToast(nextActive ? "Layanan diaktifkan" : "Layanan dinonaktifkan");
+    if (res.ok) {
+      setExpenses((prev) => prev.filter((x) => x.id !== id));
+      if (editingExpId === id) {
+        handleCancelEditExpense();
+      }
+      showToast("Pengeluaran dihapus!");
+    } else {
+      showToast("Gagal menghapus pengeluaran.");
+    }
+  };
+
+  const openCreateServiceModal = () => {
+    setEditingSvcId(null);
+    setSvcName("");
+    setSvcDurationNum("2");
+    setSvcDurationUnit("Hari");
+    setSvcPrice("");
+    setSvcUnit("kg");
+    setSvcIcon("shirt");
+    setSvcActive(true);
+    setSvcModalOpen(true);
+  };
+
+  const openEditServiceModal = (svc: ServiceItem) => {
+    setEditingSvcId(svc.id);
+    setSvcName(svc.name);
+    const rawDur = svc.estimated_duration ?? "2 Hari";
+    const numMatch = rawDur.match(/\d+/);
+    setSvcDurationNum(numMatch ? numMatch[0] : "2");
+    setSvcDurationUnit(
+      rawDur.toLowerCase().includes("jam") ? "Jam" : "Hari"
+    );
+    setSvcPrice(String(svc.price));
+    setSvcUnit(svc.unit);
+    setSvcIcon(svc.icon_key);
+    setSvcActive(svc.is_active !== false);
+    setSvcModalOpen(true);
+  };
+
+  const handleSaveServiceModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const price = Math.max(0, Math.round(Number(svcPrice) || 0));
+    const durNum = Math.max(1, Math.round(Number(svcDurationNum) || 2));
+    const estimatedDuration = `${durNum} ${svcDurationUnit}`;
+    if (!svcName.trim() || price <= 0) {
+      showToast("Isi nama dan harga layanan yang valid.");
+      return;
+    }
+
+    setSvcSaving(true);
+    try {
+      if (editingSvcId) {
+        const res = await fetch("/api/admin/services", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: editingSvcId,
+            name: svcName.trim(),
+            estimated_duration: estimatedDuration,
+            price,
+            unit: svcUnit,
+            icon_key: svcIcon,
+            is_active: svcActive,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && data.service) {
+          setServices((prev) =>
+            prev.map((s) => (s.id === editingSvcId ? data.service : s))
+          );
+          setSvcModalOpen(false);
+          showToast(`Layanan "${data.service.name}" diperbarui!`);
+        } else {
+          showToast(data.error ?? "Gagal memperbarui layanan.");
+        }
+      } else {
+        const res = await fetch("/api/admin/services", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: svcName.trim(),
+            estimated_duration: estimatedDuration,
+            price,
+            unit: svcUnit,
+            icon_key: svcIcon,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && data.service) {
+          setServices((prev) => [...prev, data.service]);
+          setSvcModalOpen(false);
+          showToast(`Layanan "${data.service.name}" ditambahkan!`);
+        } else {
+          showToast(data.error ?? "Gagal menambah layanan.");
+        }
+      }
+    } finally {
+      setSvcSaving(false);
+    }
   };
 
   const handleDeleteService = async (id: string) => {
@@ -608,6 +1093,9 @@ export default function OwnerDashboard({
         delivery_fee: store.delivery_fee ?? 0,
         free_delivery_min: store.free_delivery_min ?? 0,
         telegram_chat_id: store.telegram_chat_id ?? "",
+        payout_bank: store.payout_bank ?? "",
+        payout_account_number: store.payout_account_number ?? "",
+        payout_account_name: store.payout_account_name ?? "",
       }),
     });
     const data = await res.json();
@@ -615,7 +1103,52 @@ export default function OwnerDashboard({
       showToast(data.error ?? "Gagal menyimpan perubahan.");
     } else {
       setStore(data.store);
+      setWdBank(data.store.payout_bank ?? "");
+      setWdAccNum(data.store.payout_account_number ?? "");
+      setWdAccName(data.store.payout_account_name ?? "");
       showToast("Pengaturan toko tersimpan!");
+    }
+  };
+
+  const handleTopUpMemberDeposit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!depositModalCustomer) return;
+    const amt = Math.round(Number(depositMemberAmount) || 0);
+    if (amt <= 0) {
+      showToast("Nominal deposit harus lebih dari 0.");
+      return;
+    }
+    setSavingMemberDeposit(true);
+    try {
+      const res = await fetch("/api/admin/customer-deposit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customer_id: depositModalCustomer.id,
+          phone: depositModalCustomer.phone,
+          delta: amt,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error ?? "Gagal menambah deposit member.");
+        return;
+      }
+      if (data.customer) {
+        setCustomers((prev) =>
+          prev.map((c) =>
+            (c.id && data.customer.id && c.id === data.customer.id) ||
+            c.phone === data.customer.phone
+              ? data.customer
+              : c
+          )
+        );
+      }
+      setDepositModalCustomer(null);
+      setDepositMemberAmount("50000");
+      showToast(`Deposit ${depositModalCustomer.name} bertambah ${formatRupiah(amt)}!`);
+    } finally {
+      setSavingMemberDeposit(false);
     }
   };
 
@@ -735,18 +1268,208 @@ export default function OwnerDashboard({
         </div>
       )}
 
+      {/* Modal Konfirmasi Potong Saldo (Top Up Token / Upgrade Pro) */}
+      {balanceConfirmModal &&
+        (() => {
+          const isSub = balanceConfirmModal.intentType === "subscription";
+          const cost = isSub
+            ? SAAS_CONFIG.PRO_PRICE
+            : Math.max(
+                SAAS_CONFIG.MIN_TOKEN_DEPOSIT_RP,
+                Math.round(balanceConfirmModal.amount)
+              );
+          const tokenGain = isSub
+            ? SAAS_CONFIG.PRO_BONUS_TOKENS
+            : Math.floor(cost / SAAS_CONFIG.RP_PER_TOKEN);
+          const currentBalance = store.escrow_balance || 0;
+          const remainingBalance = Math.max(0, currentBalance - cost);
+          const nextTokens = (store.token_points || 0) + tokenGain;
+
+          return (
+            <div className="fixed inset-0 z-50 bg-[#1D243B]/40 backdrop-blur-[2px] flex items-center justify-center p-4">
+              <div className="w-full max-w-[360px] bg-[#F8FCFA] rounded-3xl p-5 doobi-card space-y-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="font-display text-base font-bold text-[#1D243B] text-left">
+                    {isSub
+                      ? "Konfirmasi Upgrade Pro"
+                      : "Konfirmasi Tukar Saldo ke Token"}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setBalanceConfirmModal(null)}
+                    aria-label="Tutup"
+                    className="w-8 h-8 shrink-0 rounded-full bg-white border-[1.5px] border-[#1D243B] shadow-[2px_2px_0px_#1D243B] hover:bg-[#FEE2E2] hover:text-[#991B1B] active:translate-y-0.5 transition-all flex items-center justify-center text-[#1D243B]"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <p className="text-xs text-[#5C6970] leading-relaxed">
+                  {isSub
+                    ? "Apakah kamu yakin ingin memotong saldo toko untuk mengaktifkan Mode Pro selama 30 hari?"
+                    : "Apakah kamu yakin ingin menukarkan saldo toko menjadi Token Poin kasir manual?"}
+                </p>
+
+                {/* Kalkulator Rincian Saldo & Token */}
+                <div className="bg-white rounded-2xl p-3.5 border-[1.5px] border-[#1D243B] space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#5C6970]">Saldo Saat Ini</span>
+                    <span className="font-bold text-[#1D243B]">
+                      {formatRupiah(currentBalance)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#5C6970]">
+                      {isSub ? "Biaya Upgrade Pro" : "Potongan Top Up"}
+                    </span>
+                    <span className="font-bold text-[#991B1B]">
+                      -{formatRupiah(cost)}
+                    </span>
+                  </div>
+                  <div className="border-t border-dashed border-[#CFE0D9] pt-2 flex items-center justify-between">
+                    <span className="font-bold text-[#1D243B]">
+                      Sisa Saldo Nanti
+                    </span>
+                    <span className="font-display text-base font-bold text-[#187A69]">
+                      {formatRupiah(remainingBalance)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="bg-[#FFF3B0] rounded-2xl p-3 border border-[#1D243B] space-y-1 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#5A5330]">Token Poin Sekarang</span>
+                    <span className="font-bold text-[#1D243B]">
+                      {store.token_points} Poin
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#5A5330]">Bonus / Tambahan</span>
+                    <span className="font-bold text-[#187A69]">
+                      +{tokenGain} Poin
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-1 border-t border-[#E6D68A]">
+                    <span className="font-bold text-[#1D243B]">
+                      Total Token Setelah Tukar
+                    </span>
+                    <span className="font-display font-bold text-[#1D243B]">
+                      {nextTokens} Poin
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={payingWithBalance}
+                    onClick={() => setBalanceConfirmModal(null)}
+                    className="py-2.5 rounded-full bg-white text-[#1D243B] text-xs font-bold doobi-btn disabled:opacity-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={payingWithBalance || currentBalance < cost}
+                    onClick={() =>
+                      handlePayWithBalance(
+                        balanceConfirmModal.intentType,
+                        balanceConfirmModal.amount
+                      )
+                    }
+                    className="py-2.5 rounded-full bg-[#187A69] text-white text-xs font-bold doobi-btn disabled:opacity-50"
+                  >
+                    {payingWithBalance ? "Memproses..." : "Ya, Tukar Saldo"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+      {/* Modal Isi Deposit Member */}
+      {depositModalCustomer && (
+        <div className="fixed inset-0 z-50 bg-[#1D243B]/40 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <form
+            onSubmit={handleTopUpMemberDeposit}
+            className="w-full max-w-[360px] bg-[#F8FCFA] rounded-3xl p-5 doobi-card space-y-3"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-display text-base font-bold text-[#1D243B] text-left">
+                Isi Deposit Member
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDepositModalCustomer(null)}
+                aria-label="Tutup"
+                className="w-8 h-8 shrink-0 rounded-full bg-white border-[1.5px] border-[#1D243B] shadow-[2px_2px_0px_#1D243B] hover:bg-[#FEE2E2] hover:text-[#991B1B] active:translate-y-0.5 transition-all flex items-center justify-center text-[#1D243B]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-[#E9E4FF] rounded-2xl p-3 border border-[#1D243B] text-xs space-y-0.5">
+              <p className="font-bold text-[#1D243B]">
+                {depositModalCustomer.name}
+              </p>
+              <p className="text-[11px] text-[#3D2C8D]">
+                Saldo saat ini:{" "}
+                <strong>
+                  {formatRupiah(depositModalCustomer.deposit_balance ?? 0)}
+                </strong>
+              </p>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {[25000, 50000, 100000, 200000].map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  onClick={() => setDepositMemberAmount(String(amt))}
+                  className={`py-1.5 rounded-xl text-[11px] font-bold border ${
+                    Number(depositMemberAmount) === amt
+                      ? "bg-[#7CE0CE] border-[#1D243B] text-[#1D243B]"
+                      : "bg-white border-[#DFECE7] text-[#5C6970]"
+                  }`}
+                >
+                  {amt / 1000}rb
+                </button>
+              ))}
+            </div>
+
+            <IdrInput
+              value={depositMemberAmount}
+              onValueChange={setDepositMemberAmount}
+              placeholder="50.000"
+              required
+              className="rounded-xl bg-white border border-[#CFE0D9] focus-within:border-[#1D243B]"
+              inputClassName="text-sm font-bold py-2 pr-3"
+            />
+
+            <button
+              type="submit"
+              disabled={savingMemberDeposit}
+              className="w-full py-2.5 rounded-full bg-[#187A69] text-white text-xs font-bold doobi-btn disabled:opacity-60"
+            >
+              {savingMemberDeposit ? "Menyimpan..." : "Simpan Deposit Member"}
+            </button>
+          </form>
+        </div>
+      )}
+
       {/* Modal QR Code Toko */}
       {qrOpen && (
         <div className="fixed inset-0 z-50 bg-[#1D243B]/40 backdrop-blur-[2px] flex items-center justify-center p-4">
           <div className="w-full max-w-[360px] bg-[#F8FCFA] rounded-3xl p-5 doobi-card space-y-4 text-center">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-bold text-[#1D243B]">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-display text-lg font-bold text-[#1D243B] text-left">
                 QR Code Toko
               </h3>
               <button
                 type="button"
                 onClick={() => setQrOpen(false)}
-                className="w-8 h-8 rounded-full bg-white border border-[#1D243B] flex items-center justify-center"
+                aria-label="Tutup"
+                className="w-8 h-8 shrink-0 rounded-full bg-white border-[1.5px] border-[#1D243B] shadow-[2px_2px_0px_#1D243B] hover:bg-[#FEE2E2] hover:text-[#991B1B] active:translate-y-0.5 transition-all flex items-center justify-center text-[#1D243B]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -780,16 +1503,19 @@ export default function OwnerDashboard({
       {saasQrisIntent && (
         <div className="fixed inset-0 z-50 bg-[#1D243B]/40 backdrop-blur-[2px] flex items-center justify-center p-4">
           <div className="w-full max-w-[360px] bg-[#F8FCFA] rounded-3xl p-5 doobi-card space-y-3 text-center">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-bold text-[#1D243B]">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-display text-base font-bold text-[#1D243B] text-left">
                 {saasQrisIntent.intent_type === "subscription"
                   ? "Bayar Langganan Pro"
+                  : saasQrisIntent.intent_type === "order"
+                  ? "Scan QRIS Pelanggan"
                   : "Deposit Token Poin"}
               </h3>
               <button
                 type="button"
                 onClick={() => setSaasQrisIntent(null)}
-                className="w-8 h-8 rounded-full bg-white border border-[#1D243B] flex items-center justify-center"
+                aria-label="Tutup"
+                className="w-8 h-8 shrink-0 rounded-full bg-white border-[1.5px] border-[#1D243B] shadow-[2px_2px_0px_#1D243B] hover:bg-[#FEE2E2] hover:text-[#991B1B] active:translate-y-0.5 transition-all flex items-center justify-center text-[#1D243B]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -826,7 +1552,7 @@ export default function OwnerDashboard({
                   </div>
                 )}
                 <p className="text-[11px] text-[#5C6970]">
-                  Menunggu konfirmasi otomatis dari Payhook Android...
+                  Menunggu konfirmasi pembayaran ...
                 </p>
               </>
             )}
@@ -834,119 +1560,140 @@ export default function OwnerDashboard({
         </div>
       )}
 
-      {/* Modal Tambah Pesanan Manual (Walk-in, Potong 2 Token Poin) */}
-      {newOrderOpen && (
+      {/* Modal Tambah / Edit Layanan */}
+      {svcModalOpen && (
         <div className="fixed inset-0 z-50 bg-[#1D243B]/40 backdrop-blur-[2px] flex items-center justify-center p-4">
           <form
-            onSubmit={handleCreateWalkInOrder}
-            className="w-full max-w-[400px] bg-[#F8FCFA] rounded-3xl p-5 doobi-card space-y-3 max-h-[90vh] overflow-y-auto"
+            onSubmit={handleSaveServiceModal}
+            className="w-full max-w-[380px] bg-[#F8FCFA] rounded-3xl p-5 doobi-card space-y-3 max-h-[90vh] overflow-y-auto"
           >
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-display text-lg font-bold text-[#1D243B]">
-                  + Tambah Pesanan (Kasir)
-                </h3>
-                <p className="text-[11px] text-[#5C6970]">
-                  Biaya: <strong>2 Token Poin</strong> (Sisa:{" "}
-                  {store.token_points} poin)
-                </p>
-              </div>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-display text-base font-bold text-[#1D243B] text-left">
+                {editingSvcId ? "Edit Layanan" : "+ Tambah Layanan Baru"}
+              </h3>
               <button
                 type="button"
-                onClick={() => setNewOrderOpen(false)}
-                className="w-8 h-8 rounded-full bg-white border border-[#1D243B] flex items-center justify-center"
+                onClick={() => setSvcModalOpen(false)}
+                aria-label="Tutup"
+                className="w-8 h-8 shrink-0 rounded-full bg-white border-[1.5px] border-[#1D243B] shadow-[2px_2px_0px_#1D243B] hover:bg-[#FEE2E2] hover:text-[#991B1B] active:translate-y-0.5 transition-all flex items-center justify-center text-[#1D243B]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <input
-              type="text"
-              placeholder="Nama Pelanggan *"
-              value={walkName}
-              onChange={(e) => setWalkName(e.target.value)}
-              required
-              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CFE0D9] text-xs focus:outline-none focus:border-[#1D243B]"
-            />
-            <input
-              type="tel"
-              placeholder="No. WhatsApp (cth: 08123456789)"
-              value={walkPhone}
-              onChange={(e) => setWalkPhone(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CFE0D9] text-xs focus:outline-none focus:border-[#1D243B]"
-            />
-            <input
-              type="text"
-              placeholder="Alamat (opsional jika walk-in)"
-              value={walkAddress}
-              onChange={(e) => setWalkAddress(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CFE0D9] text-xs focus:outline-none focus:border-[#1D243B]"
-            />
-
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={walkServiceId}
-                onChange={(e) => setWalkServiceId(e.target.value)}
-                className="px-3 py-2.5 rounded-xl bg-white border border-[#CFE0D9] text-xs font-semibold focus:outline-none focus:border-[#1D243B]"
-              >
-                {services.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({formatRupiah(s.price)})
-                  </option>
-                ))}
-              </select>
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[#1D243B]">
+                Nama Layanan *
+              </label>
               <input
-                type="number"
-                step="0.5"
-                min="0.5"
-                placeholder="Berat / Qty"
-                value={walkQty}
-                onChange={(e) => setWalkQty(e.target.value)}
+                type="text"
+                placeholder="cth: Cuci Setrika Wangi / Cuci Bedcover"
+                value={svcName}
+                onChange={(e) => setSvcName(e.target.value)}
                 required
-                className="px-3 py-2.5 rounded-xl bg-white border border-[#CFE0D9] text-xs font-bold focus:outline-none focus:border-[#1D243B]"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CFE0D9] text-xs font-semibold focus:outline-none focus:border-[#1D243B]"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[#1D243B]">
+                Estimasi Selesai
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  min="1"
+                  placeholder="2"
+                  value={svcDurationNum}
+                  onChange={(e) => setSvcDurationNum(e.target.value)}
+                  required
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CFE0D9] text-xs font-bold focus:outline-none focus:border-[#1D243B]"
+                />
+                <select
+                  value={svcDurationUnit}
+                  onChange={(e) =>
+                    setSvcDurationUnit(e.target.value as "Hari" | "Jam")
+                  }
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CFE0D9] text-xs font-semibold focus:outline-none focus:border-[#1D243B]"
+                >
+                  <option value="Hari">Hari</option>
+                  <option value="Jam">Jam</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[#1D243B]">
+                Harga Layanan *
+              </label>
+              <IdrInput
+                value={svcPrice}
+                onValueChange={setSvcPrice}
+                placeholder="7.000"
+                required
               />
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setWalkPickup("drop_off")}
-                className={`py-2 rounded-xl text-xs font-bold border ${
-                  walkPickup === "drop_off"
-                    ? "bg-[#D9F4EE] border-[#1D243B]"
-                    : "bg-white border-[#DFECE7] text-[#5C6970]"
-                }`}
-              >
-                Datang ke Toko
-              </button>
-              <button
-                type="button"
-                onClick={() => setWalkPickup("pickup_delivery")}
-                className={`py-2 rounded-xl text-xs font-bold border ${
-                  walkPickup === "pickup_delivery"
-                    ? "bg-[#D9F4EE] border-[#1D243B]"
-                    : "bg-white border-[#DFECE7] text-[#5C6970]"
-                }`}
-              >
-                Antar Jemput
-              </button>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[#1D243B]">
+                  Satuan
+                </label>
+                <select
+                  value={svcUnit}
+                  onChange={(e) =>
+                    setSvcUnit(e.target.value as "kg" | "item" | "paket")
+                  }
+                  className="w-full px-2.5 py-2.5 rounded-xl bg-white border border-[#CFE0D9] text-xs font-semibold focus:outline-none focus:border-[#1D243B]"
+                >
+                  <option value="kg">per kg</option>
+                  <option value="item">per item</option>
+                  <option value="paket">per paket</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[#1D243B]">
+                  Ikon
+                </label>
+                <select
+                  value={svcIcon}
+                  onChange={(e) =>
+                    setSvcIcon(
+                      e.target.value as "shirt" | "washer" | "bolt" | "scooter"
+                    )
+                  }
+                  className="w-full px-2.5 py-2.5 rounded-xl bg-white border border-[#CFE0D9] text-xs font-semibold focus:outline-none focus:border-[#1D243B]"
+                >
+                  <option value="shirt">Baju</option>
+                  <option value="washer">Mesin</option>
+                  <option value="bolt">Kilat</option>
+                  <option value="scooter">Kurir</option>
+                </select>
+              </div>
             </div>
 
-            <label className="flex items-center gap-2 text-xs font-semibold text-[#1D243B] pt-1 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={walkPaid}
-                onChange={(e) => setWalkPaid(e.target.checked)}
-                className="w-4 h-4 accent-[#187A69]"
-              />
-              <span>Sudah Lunas (Cash)</span>
-            </label>
+            {editingSvcId && (
+              <label className="flex items-center gap-2 text-xs font-semibold text-[#1D243B] pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={svcActive}
+                  onChange={(e) => setSvcActive(e.target.checked)}
+                  className="w-4 h-4 accent-[#187A69]"
+                />
+                <span>Layanan Aktif (tampil ke pelanggan)</span>
+              </label>
+            )}
 
             <button
               type="submit"
-              className="w-full py-2.5 rounded-full bg-[#187A69] text-white text-xs font-bold doobi-btn"
+              disabled={svcSaving}
+              className="w-full py-2.5 rounded-full bg-[#187A69] text-white text-xs font-bold doobi-btn disabled:opacity-60"
             >
-              Simpan Pesanan (-2 Poin)
+              {svcSaving
+                ? "Menyimpan..."
+                : editingSvcId
+                ? "Simpan Perubahan"
+                : "Tambah Layanan"}
             </button>
           </form>
         </div>
@@ -959,14 +1706,15 @@ export default function OwnerDashboard({
             onSubmit={handleSaveEditOrder}
             className="w-full max-w-[360px] bg-[#F8FCFA] rounded-3xl p-5 doobi-card space-y-3"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-bold text-[#1D243B]">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-display text-base font-bold text-[#1D243B] text-left">
                 Edit Berat & Harga #{editingOrder.order_code}
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingOrder(null)}
-                className="w-8 h-8 rounded-full bg-white border border-[#1D243B] flex items-center justify-center"
+                aria-label="Tutup"
+                className="w-8 h-8 shrink-0 rounded-full bg-white border-[1.5px] border-[#1D243B] shadow-[2px_2px_0px_#1D243B] hover:bg-[#FEE2E2] hover:text-[#991B1B] active:translate-y-0.5 transition-all flex items-center justify-center text-[#1D243B]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -977,9 +1725,9 @@ export default function OwnerDashboard({
                 Berat / Jumlah Aktual ({editingOrder.unit})
               </label>
               <input
-                type="number"
-                step="0.5"
-                min="0.5"
+                type="text"
+                inputMode="decimal"
+                placeholder="20.9 atau 30,87"
                 value={editQty}
                 onChange={(e) => handleEditQtyChange(e.target.value)}
                 required
@@ -989,15 +1737,14 @@ export default function OwnerDashboard({
 
             <div className="space-y-1">
               <label className="text-xs font-bold text-[#1D243B]">
-                Total Harga Final (Rp)
+                Total Harga Final
               </label>
-              <input
-                type="number"
-                min="0"
+              <IdrInput
                 value={editPrice}
-                onChange={(e) => setEditPrice(e.target.value)}
+                onValueChange={setEditPrice}
+                placeholder="35.000"
                 required
-                className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#CFE0D9] text-sm font-bold focus:outline-none focus:border-[#1D243B]"
+                inputClassName="text-sm font-bold py-2 pr-3"
               />
             </div>
 
@@ -1012,9 +1759,9 @@ export default function OwnerDashboard({
       )}
 
       <div className="w-full max-w-[460px] h-dvh sm:h-[840px] sm:max-h-[calc(100dvh-3rem)] bg-[#F8FCFA] sm:rounded-[32px] sm:border-[1.5px] sm:border-[#1D243B] sm:shadow-[6px_6px_0px_#1D243B] flex flex-col relative overflow-hidden">
-        <header className="px-5 pt-5 pb-3 flex items-center justify-between">
+        <header className="px-5 pt-4 pb-3 flex items-center justify-between">
           <Link href="/" title="Beranda eCuci">
-            <EcuciLogo size="md" />
+            <EcuciLogo size="sm" />
           </Link>
           <div className="flex items-center gap-2">
             <span
@@ -1039,158 +1786,206 @@ export default function OwnerDashboard({
                 <span className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-[#EF4444]" />
               )}
             </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Keluar"
-              className="w-9 h-9 rounded-full bg-white border border-[#D4E6DF] hover:border-[#1D243B] flex items-center justify-center"
-            >
-              <LogOut className="w-4 h-4 text-[#1D243B]" />
-            </button>
           </div>
         </header>
 
-        <main className="flex-1 px-5 pb-6 overflow-y-auto space-y-4">
+        <main className="flex-1 px-5 pb-24 overflow-y-auto space-y-4">
           {activeTab === "beranda" && (
             <>
               <section className="flex items-center justify-between gap-2 pt-1">
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs text-[#5C6970] font-medium">
-                    Selamat datang,
+                    {(() => {
+                      if (!nowMs) return "Halo,";
+                      const h = new Date(nowMs).getHours();
+                      if (h >= 4 && h < 11) return "Selamat pagi,";
+                      if (h >= 11 && h < 15) return "Selamat siang,";
+                      if (h >= 15 && h < 18) return "Selamat sore,";
+                      return "Selamat malam,";
+                    })()}
                   </p>
-                  <h1 className="font-display text-xl font-bold text-[#1D243B]">
-                    Pemilik Laundry! 👋
+                  <h1 className="font-display text-xl font-bold text-[#1D243B] truncate">
+                    {store.name}! 👋
                   </h1>
-                  <p className="text-xs font-bold text-[#188B77] mt-0.5">
-                    {store.name}
+                  <p className="text-[11px] font-medium text-[#188B77] mt-0.5 leading-snug">
+                    {(() => {
+                      if (!nowMs) return DAILY_MOTIVATIONS[0];
+                      const d = new Date(nowMs);
+                      const start = new Date(d.getFullYear(), 0, 0);
+                      const dayOfYear = Math.floor(
+                        (d.getTime() - start.getTime()) / 86400000
+                      );
+                      return DAILY_MOTIVATIONS[
+                        dayOfYear % DAILY_MOTIVATIONS.length
+                      ];
+                    })()}
                   </p>
                 </div>
                 <StorefrontIllustration />
               </section>
 
-              {/* Ringkasan Saldo Escrow & Token Poin */}
-              <section className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("keuangan")}
-                  className="text-left bg-[#D9F4EE] rounded-2xl p-3.5 doobi-card-sm space-y-1"
-                >
-                  <span className="text-[11px] font-bold text-[#136A5B] flex items-center gap-1">
-                    <Wallet className="w-3.5 h-3.5" />
-                    <span>Saldo Escrow</span>
+              {/* Grid Menu Cepat 3 Kolom (eCuci × Doobi) */}
+              <section className="bg-white rounded-3xl p-4 doobi-card space-y-3">
+                <div className="flex items-center justify-between pb-2 border-b border-[#EFF5F2]">
+                  <h2 className="font-display text-xs font-bold text-[#1D243B]">
+                    Menu Cepat
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full bg-[#F8FCFA] border border-[#DFECE7] text-[10px] font-semibold text-[#5C6970]">
+                    Kasir &amp; Operasional
                   </span>
-                  <p className="font-display text-base font-bold text-[#1D243B]">
-                    {formatRupiah(store.escrow_balance)}
-                  </p>
-                  <p className="text-[10px] font-semibold text-[#136A5B]">
-                    {isProActive ? "Withdraw 0% fee →" : "Withdraw 2% fee →"}
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("keuangan")}
-                  className="text-left bg-[#FFF3B0] rounded-2xl p-3.5 doobi-card-sm space-y-1"
-                >
-                  <span className="text-[11px] font-bold text-[#5A5330] flex items-center gap-1">
-                    <Coins className="w-3.5 h-3.5" />
-                    <span>Token Poin</span>
-                  </span>
-                  <p className="font-display text-base font-bold text-[#1D243B]">
-                    {store.token_points} Poin
-                  </p>
-                  <p className="text-[10px] font-semibold text-[#5A5330]">
-                    2 poin / trx manual →
-                  </p>
-                </button>
+                </div>
+                <div className="grid grid-cols-3 gap-y-4 gap-x-2">
+                  {[
+                    {
+                      label: "Buat Pesanan",
+                      icon: PlusCircle,
+                      boxBg: "bg-[#D9F4EE]",
+                      iconColor: "text-[#187A69]",
+                      onClick: openCreateOrderPage,
+                    },
+                    {
+                      label: "Pelanggan",
+                      icon: Users,
+                      boxBg: "bg-[#E9E4FF]",
+                      iconColor: "text-[#3D2C8D]",
+                      onClick: () => setActiveTab("pelanggan"),
+                    },
+                    {
+                      label: "Layanan",
+                      icon: Shirt,
+                      boxBg: "bg-[#D9F4EE]",
+                      iconColor: "text-[#187A69]",
+                      onClick: () => setActiveTab("layanan"),
+                    },
+                    {
+                      label: "Pengeluaran",
+                      icon: Receipt,
+                      boxBg: "bg-[#FFF3B0]",
+                      iconColor: "text-[#1D243B]",
+                      onClick: () => setActiveTab("pengeluaran"),
+                    },
+                    {
+                      label: "Deposit Member",
+                      icon: Coins,
+                      boxBg: "bg-[#FFF3B0]",
+                      iconColor: "text-[#B45309]",
+                      onClick: () => setActiveTab("deposit_member"),
+                    },
+                    {
+                      label: "Saldo & Token",
+                      icon: Wallet,
+                      boxBg: "bg-[#D9F4EE]",
+                      iconColor: "text-[#187A69]",
+                      onClick: () => {
+                        setFinanceSection("menu");
+                        setActiveTab("keuangan");
+                      },
+                    },
+                    {
+                      label: "Pesanan Batal",
+                      icon: XCircle,
+                      boxBg: "bg-[#FEE2E2]",
+                      iconColor: "text-[#991B1B]",
+                      onClick: () => {
+                        setOrderFilter("cancelled");
+                        setActiveTab("pesanan");
+                      },
+                    },
+                  ].map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.label}
+                        type="button"
+                        onClick={item.onClick}
+                        className="flex flex-col items-center justify-start gap-1.5 py-2 px-1 rounded-2xl hover:bg-[#F3FAF7] active:scale-95 transition-all group"
+                      >
+                        <div
+                          className={`w-11 h-11 rounded-2xl ${item.boxBg} border-[1.5px] border-[#1D243B] shadow-[2px_2px_0px_#1D243B] group-hover:translate-x-[0.5px] group-hover:translate-y-[0.5px] group-hover:shadow-none flex items-center justify-center transition-all`}
+                        >
+                          <Icon
+                            className={`w-5 h-5 ${item.iconColor} stroke-[2]`}
+                          />
+                        </div>
+                        <span className="text-[11px] font-bold text-[#1D243B] text-center leading-tight">
+                          {item.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </section>
 
-              {/* Kartu Bagikan Link Toko */}
-              <section className="bg-white rounded-2xl p-4 doobi-card space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#1D243B]">
-                    Link-in-Bio Toko Kamu
-                  </span>
-                  <Link
-                    href={`/${store.slug}`}
-                    target="_blank"
-                    className="text-[11px] font-bold text-[#187A69] inline-flex items-center gap-1 hover:underline"
-                  >
-                    <span>Buka</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </Link>
-                </div>
-                <div className="bg-[#F8FCFA] rounded-xl px-3 py-2 border border-[#1D243B] text-xs font-semibold text-[#1D243B] truncate">
-                  {storeShareUrl}
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCopyLink}
-                    className="py-2 px-3 rounded-full bg-white text-[#1D243B] text-xs font-bold doobi-btn inline-flex items-center justify-center gap-1.5"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>Salin Link</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleOpenQr}
-                    className="py-2 px-3 rounded-full bg-[#7CE0CE] text-[#1D243B] text-xs font-bold doobi-btn inline-flex items-center justify-center gap-1.5"
-                  >
-                    <QrCode className="w-3.5 h-3.5" />
-                    <span>QR Code</span>
-                  </button>
-                </div>
-              </section>
+              {/* Kartu Aksi Mendesak (Smart Reminder) */}
+              {(() => {
+                const unweighedCount = orders.filter(
+                  (o) => o.status !== "cancelled" && !o.is_weight_confirmed
+                ).length;
+                const readyCount = orders.filter(
+                  (o) => o.status === "ready" || o.status === "delivering"
+                ).length;
+                if (unweighedCount === 0 && readyCount === 0) return null;
 
-              {/* 4 Metric Cards */}
-              <section className="grid grid-cols-2 gap-3">
-                <div className="bg-white rounded-2xl p-3.5 clean-card space-y-1.5">
-                  <div className="w-8 h-8 rounded-lg bg-[#D9F4EE] border border-[#1D243B] flex items-center justify-center">
-                    <TrendingUp className="w-4 h-4 text-[#187A69]" />
-                  </div>
-                  <p className="text-[11px] text-[#5C6970]">Total Omzet</p>
-                  <p className="font-display text-base font-bold text-[#1D243B]">
-                    {formatRupiah(metrics.omzet)}
-                  </p>
-                  <p className="text-[11px] font-bold text-[#188B77]">
-                    {orders.length} pesanan
-                  </p>
-                </div>
+                return (
+                  <section className="space-y-2">
+                    {unweighedCount > 0 && (
+                      <div className="bg-[#FFF3B0] rounded-2xl p-3.5 doobi-card-sm flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-xl bg-white border border-[#1D243B] flex items-center justify-center shrink-0">
+                            <Scale className="w-4 h-4 text-[#B45309]" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#1D243B] truncate">
+                              {unweighedCount} pesanan perlu ditimbang
+                            </p>
+                            <p className="text-[10px] text-[#5A5330] truncate">
+                              Order masuk menunggu input berat aktual
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOrderFilter("unweighed");
+                            setActiveTab("pesanan");
+                          }}
+                          className="px-3 py-1.5 rounded-full bg-white text-[11px] font-bold text-[#1D243B] doobi-btn shrink-0"
+                        >
+                          Timbang →
+                        </button>
+                      </div>
+                    )}
 
-                <div className="bg-white rounded-2xl p-3.5 clean-card space-y-1.5">
-                  <div className="w-8 h-8 rounded-lg bg-[#D9F4EE] border border-[#1D243B] flex items-center justify-center">
-                    <Wallet className="w-4 h-4 text-[#187A69]" />
-                  </div>
-                  <p className="text-[11px] text-[#5C6970]">Pembayaran Lunas</p>
-                  <p className="font-display text-base font-bold text-[#1D243B]">
-                    {formatRupiah(metrics.paid)}
-                  </p>
-                </div>
-
-                <div className="bg-white rounded-2xl p-3.5 clean-card space-y-1.5">
-                  <div className="w-8 h-8 rounded-lg bg-[#FFF3B0] border border-[#1D243B] flex items-center justify-center">
-                    <Clock className="w-4 h-4 text-[#B45309]" />
-                  </div>
-                  <p className="text-[11px] text-[#5C6970]">Piutang</p>
-                  <p className="font-display text-base font-bold text-[#1D243B]">
-                    {formatRupiah(metrics.piutang)}
-                  </p>
-                  <p className="text-[11px] font-bold text-[#B45309]">
-                    {metrics.unpaidCount} transaksi
-                  </p>
-                </div>
-
-                <div className="bg-white rounded-2xl p-3.5 clean-card space-y-1.5">
-                  <div className="w-8 h-8 rounded-lg bg-[#E9E4FF] border border-[#1D243B] flex items-center justify-center">
-                    <Package className="w-4 h-4 text-[#3D2C8D]" />
-                  </div>
-                  <p className="text-[11px] text-[#5C6970]">Pengeluaran</p>
-                  <p className="font-display text-base font-bold text-[#1D243B]">
-                    {formatRupiah(metrics.pengeluaran)}
-                  </p>
-                </div>
-              </section>
+                    {readyCount > 0 && (
+                      <div className="bg-[#C8F3D8] rounded-2xl p-3.5 doobi-card-sm flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-xl bg-white border border-[#1D243B] flex items-center justify-center shrink-0">
+                            <Package className="w-4 h-4 text-[#166534]" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#1D243B] truncate">
+                              {readyCount} cucian siap diambil / antar
+                            </p>
+                            <p className="text-[10px] text-[#166534] truncate">
+                              Segera kabari pelanggan lewat WhatsApp
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOrderFilter("ready");
+                            setActiveTab("pesanan");
+                          }}
+                          className="px-3 py-1.5 rounded-full bg-white text-[11px] font-bold text-[#1D243B] doobi-btn shrink-0"
+                        >
+                          Lihat →
+                        </button>
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
 
               {/* Pesanan Terbaru */}
               <section className="space-y-2.5">
@@ -1198,24 +1993,14 @@ export default function OwnerDashboard({
                   <h2 className="font-display text-base font-bold text-[#1D243B]">
                     Pesanan Terbaru
                   </h2>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setNewOrderOpen(true)}
-                      className="px-2.5 py-1 rounded-full bg-[#187A69] text-white text-[11px] font-bold doobi-btn inline-flex items-center gap-1"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>Kasir</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("pesanan")}
-                      className="text-xs font-bold text-[#188B77] inline-flex items-center gap-1"
-                    >
-                      <span>Semua</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("pesanan")}
+                    className="text-xs font-bold text-[#188B77] inline-flex items-center gap-1"
+                  >
+                    <span>Semua</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
                 </div>
 
                 {orders.length === 0 ? (
@@ -1275,7 +2060,577 @@ export default function OwnerDashboard({
                   </div>
                 )}
               </section>
+
+              <PoweredByKreaWords />
             </>
+          )}
+
+          {activeTab === "layanan" && (
+            <section className="space-y-3.5 pb-16">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h1 className="font-display text-xl font-bold text-[#1D243B]">
+                    Kelola Layanan ({services.length})
+                  </h1>
+                  <p className="text-[11px] text-[#5C6970]">
+                    Atur tarif dan estimasi pengerjaan layanan.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("beranda")}
+                  aria-label="Kembali ke Beranda"
+                  className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1 shrink-0"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Search Bar Layanan */}
+              <div className="relative">
+                <Search className="w-4 h-4 text-[#6B7A75] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Cari nama layanan atau satuan (kg, item, paket)..."
+                  value={svcManageSearch}
+                  onChange={(e) => setSvcManageSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2.5 rounded-2xl bg-white border-[1.5px] border-[#1D243B] text-xs font-medium focus:outline-none"
+                />
+              </div>
+
+              {/* Grid Layanan 2 Kolom */}
+              {(() => {
+                const q = svcManageSearch.trim().toLowerCase();
+                const filteredSvcs = q
+                  ? services.filter(
+                      (s) =>
+                        s.name.toLowerCase().includes(q) ||
+                        s.unit.toLowerCase().includes(q)
+                    )
+                  : services;
+
+                if (filteredSvcs.length === 0) {
+                  return (
+                    <div className="bg-white rounded-2xl p-6 clean-card text-center text-xs text-[#5C6970]">
+                      Layanan tidak ditemukan. Tekan tombol{" "}
+                      <strong>+ Layanan</strong> di kanan bawah untuk membuat
+                      layanan baru.
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="grid grid-cols-2 gap-3">
+                    {filteredSvcs.map((svc) => {
+                      const active = svc.is_active !== false;
+                      return (
+                        <div
+                          key={svc.id}
+                          className={`rounded-2xl p-3.5 doobi-card-sm flex flex-col justify-between gap-2.5 ${
+                            active ? "bg-white" : "bg-[#F3F4F6] opacity-75"
+                          }`}
+                        >
+                          <div className="space-y-2">
+                            <div className="flex items-start justify-between gap-1">
+                              <ServiceFlatIcon iconKey={svc.icon_key} />
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[9px] font-bold border border-[#1D243B] ${
+                                  active
+                                    ? "bg-[#C8F3D8] text-[#166534]"
+                                    : "bg-white text-[#6B7A75]"
+                                }`}
+                              >
+                                {active ? "Aktif" : "Nonaktif"}
+                              </span>
+                            </div>
+
+                            <div>
+                              <p className="text-xs font-bold text-[#1D243B] leading-snug">
+                                {svc.name}
+                              </p>
+                              <p className="text-[10px] text-[#5C6970] mt-0.5">
+                                Estimasi: {svc.estimated_duration ?? "0 Hari"}
+                              </p>
+                            </div>
+
+                            <p className="font-display text-sm font-bold text-[#187A69]">
+                              {formatRupiah(svc.price)}
+                              <span className="text-[10px] font-normal text-[#5C6970]">
+                                /{svc.unit}
+                              </span>
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 pt-1 border-t border-[#EFF5F2]">
+                            <button
+                              type="button"
+                              onClick={() => openEditServiceModal(svc)}
+                              className="flex-1 py-1.5 rounded-lg bg-[#FFF3B0] border border-[#1D243B] text-[11px] font-bold text-[#1D243B] inline-flex items-center justify-center gap-1"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteService(svc.id)}
+                              title="Hapus layanan"
+                              className="p-1.5 rounded-lg bg-[#FEE2E2] text-[#991B1B] border border-[#1D243B]"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </section>
+          )}
+
+          {activeTab === "buat_pesanan" && (
+            <section className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h1 className="font-display text-xl font-bold text-[#1D243B]">
+                    {walkStep === 1
+                      ? "1. Pilih / Buat Pelanggan"
+                      : walkStep === 2
+                      ? "2. Pilih Layanan"
+                      : "3. Atur Detail Pesanan"}
+                  </h1>
+                  <p className="text-[11px] text-[#5C6970]">
+                    Biaya: <strong>2 Token Poin</strong> • Sisa:{" "}
+                    <strong>{store.token_points} Poin</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (walkStep === 3) setWalkStep(2);
+                    else if (walkStep === 2) setWalkStep(1);
+                    else setActiveTab("beranda");
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1 shrink-0"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>{walkStep === 1 ? "Beranda" : "Kembali"}</span>
+                </button>
+              </div>
+
+              {walkStep === 1 && (
+                <>
+                  {/* Cari Pelanggan Terdaftar */}
+                  <div className="bg-[#D9F4EE] rounded-2xl p-4 doobi-card-sm space-y-2.5">
+                    <span className="text-xs font-bold text-[#136A5B] block">
+                      Cari Pelanggan yang Sudah Ada
+                    </span>
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-[#6B7A75] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder="Ketik nama atau nomor HP..."
+                        value={custSearch}
+                        onChange={(e) => setCustSearch(e.target.value)}
+                        className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-white border border-[#1D243B] text-xs font-semibold focus:outline-none"
+                      />
+                    </div>
+
+                    {matchingCustomers.length > 0 ? (
+                      <div className="space-y-1.5 max-h-44 overflow-y-auto pt-0.5">
+                        {matchingCustomers.map((c) => (
+                          <button
+                            key={c.phone}
+                            type="button"
+                            onClick={() => handleSelectQuickCustomer(c)}
+                            className="w-full text-left bg-white hover:bg-[#FFF3B0] px-3 py-2.5 rounded-xl border border-[#1D243B] flex items-center justify-between gap-2 transition-colors"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-[#1D243B] truncate">
+                                {c.name}
+                              </p>
+                              <p className="text-[10px] text-[#5C6970] truncate">
+                                {c.phone} • {c.address}
+                              </p>
+                            </div>
+                            <span className="text-[11px] font-bold text-[#187A69] shrink-0">
+                              Pilih →
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-[#136A5B]">
+                        Pelanggan tidak ditemukan. Buat data pelanggan baru di
+                        bawah!
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Atau Buat Data Pelanggan Baru */}
+                  <form
+                    onSubmit={handleProceedNewCustomer}
+                    className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2.5"
+                  >
+                    <p className="text-xs font-bold text-[#1D243B]">
+                      Belum Ada? Buat Data Pelanggan Baru
+                    </p>
+                    <input
+                      type="text"
+                      placeholder="Nama Pelanggan *"
+                      value={walkName}
+                      onChange={(e) => setWalkName(e.target.value)}
+                      required
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-xs focus:outline-none focus:border-[#1D243B]"
+                    />
+                    <input
+                      type="tel"
+                      placeholder="No. WhatsApp (cth: 08123456789)"
+                      value={walkPhone}
+                      onChange={(e) => setWalkPhone(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-xs focus:outline-none focus:border-[#1D243B]"
+                    />
+                    <textarea
+                      rows={2}
+                      placeholder="Alamat (opsional jika datang ke toko)"
+                      value={walkAddress}
+                      onChange={(e) => setWalkAddress(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-xs resize-none focus:outline-none focus:border-[#1D243B]"
+                    />
+                    <button
+                      type="submit"
+                      className="w-full py-2.5 rounded-full bg-[#187A69] text-white text-xs font-bold doobi-btn"
+                    >
+                      Lanjut Pilih Layanan →
+                    </button>
+                  </form>
+                </>
+              )}
+
+              {walkStep === 2 && (
+                <div className="space-y-3">
+                  {/* Ringkasan Pelanggan Terpilih */}
+                  <div className="bg-[#D9F4EE] rounded-2xl px-4 py-3 border-[1.5px] border-[#1D243B] flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#1D243B] truncate">
+                        {walkName}
+                      </p>
+                      <p className="text-[11px] text-[#136A5B] truncate">
+                        {walkPhone || "Tanpa No. HP"} •{" "}
+                        {walkAddress || "Datang ke Toko"}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setWalkStep(1)}
+                      className="text-[11px] font-bold text-[#1D243B] underline shrink-0"
+                    >
+                      Ubah
+                    </button>
+                  </div>
+
+                  {/* Search Layanan */}
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-[#6B7A75] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Cari layanan (cth: kiloan, satuan, express)..."
+                      value={serviceSearch}
+                      onChange={(e) => setServiceSearch(e.target.value)}
+                      className="w-full pl-10 pr-4 py-2.5 rounded-full bg-white border-[1.5px] border-[#1D243B] text-xs font-semibold focus:outline-none"
+                    />
+                  </div>
+
+                  {/* Feed Layanan Vertikal */}
+                  <div className="space-y-2.5">
+                    {matchingServices.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          setWalkServiceId(s.id);
+                          setWalkQty("1");
+                          setWalkStep(3);
+                        }}
+                        className="w-full text-left bg-white hover:bg-[#FFF3B0] rounded-2xl p-3.5 doobi-card-sm flex items-center justify-between gap-3 transition-colors group"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <ServiceFlatIcon iconKey={s.icon_key} />
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-[#1D243B] truncate">
+                              {s.name}
+                            </p>
+                            <p className="text-xs text-[#5C6970] mt-0.5">
+                              {formatRupiah(s.price)} / {s.unit}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="px-3 py-1 rounded-full bg-[#D9F4EE] border border-[#1D243B] text-[11px] font-bold text-[#1D243B] shrink-0">
+                          Atur →
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {walkStep === 3 && (
+                <form onSubmit={handleCreateWalkInOrder} className="space-y-3">
+                  {/* Ringkasan Pelanggan + Layanan Terpilih */}
+                  <div className="bg-[#D9F4EE] rounded-2xl p-4 border-[1.5px] border-[#1D243B] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#1D243B] truncate">
+                          {walkName}
+                        </p>
+                        <p className="text-[11px] text-[#136A5B] truncate">
+                          {walkPhone || "Tanpa No. HP"}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setWalkStep(2)}
+                        className="text-[11px] font-bold text-[#1D243B] underline shrink-0"
+                      >
+                        Ganti Layanan
+                      </button>
+                    </div>
+                    {(() => {
+                      const chosen =
+                        services.find((s) => s.id === walkServiceId) ??
+                        services[0];
+                      return chosen ? (
+                        <div className="bg-white rounded-xl px-3 py-2 border border-[#1D243B] flex items-center justify-between text-xs">
+                          <span className="font-bold text-[#1D243B]">
+                            {chosen.name}
+                          </span>
+                          <span className="font-bold text-[#187A69]">
+                            {formatRupiah(chosen.price)}/{chosen.unit}
+                          </span>
+                        </div>
+                      ) : null;
+                    })()}
+                  </div>
+
+                  {/* Atur Berat / Qty, Metode, & Status Bayar */}
+                  <div className="bg-white rounded-2xl p-4 clean-card space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#1D243B]">
+                        Berat / Jumlah
+                      </span>
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setWalkQty((q) =>
+                              String(
+                                Math.max(
+                                  0.5,
+                                  Math.round((parseDecimalQty(q, 1) - 0.5) * 100) /
+                                    100
+                                )
+                              )
+                            )
+                          }
+                          className="w-8 h-8 rounded-full bg-[#F8FCFA] border border-[#1D243B] flex items-center justify-center"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="0,5"
+                          value={walkQty}
+                          onChange={(e) =>
+                            setWalkQty(sanitizeDecimalInput(e.target.value))
+                          }
+                          required
+                          className="w-20 px-2 py-1.5 rounded-xl bg-[#F8FCFA] border border-[#1D243B] text-sm font-bold text-center focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setWalkQty((q) =>
+                              String(
+                                Math.round((parseDecimalQty(q, 0) + 1) * 100) /
+                                  100
+                              )
+                            )
+                          }
+                          className="w-8 h-8 rounded-full bg-[#7CE0CE] border border-[#1D243B] flex items-center justify-center"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setWalkPickup("drop_off")}
+                        className={`py-2 rounded-xl text-xs font-bold border ${
+                          walkPickup === "drop_off"
+                            ? "bg-[#D9F4EE] border-[#1D243B]"
+                            : "bg-white border-[#DFECE7] text-[#5C6970]"
+                        }`}
+                      >
+                        Datang ke Toko
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWalkPickup("pickup_delivery")}
+                        className={`py-2 rounded-xl text-xs font-bold border ${
+                          walkPickup === "pickup_delivery"
+                            ? "bg-[#D9F4EE] border-[#1D243B]"
+                            : "bg-white border-[#DFECE7] text-[#5C6970]"
+                        }`}
+                      >
+                        Antar Jemput
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 pt-1">
+                      <span className="text-xs font-bold text-[#1D243B] block">
+                        Opsi Pembayaran
+                      </span>
+                      <div className="grid grid-cols-3 gap-2">
+                        {(
+                          [
+                            { id: "paid", label: "Lunas" },
+                            { id: "dp", label: "DP" },
+                            { id: "unpaid", label: "Bayar Nanti" },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setWalkPayOption(opt.id)}
+                            className={`py-2 rounded-xl text-xs font-bold border ${
+                              walkPayOption === opt.id
+                                ? "bg-[#FFF3B0] border-[#1D243B] text-[#1D243B]"
+                                : "bg-white border-[#DFECE7] text-[#5C6970]"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {walkPayOption === "dp" && (
+                        <div className="bg-[#F8FCFA] p-3 rounded-xl border border-[#CFE0D9] space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <label className="font-bold text-[#1D243B]">
+                              Nominal DP (Rp)
+                            </label>
+                            <span className="text-[11px] font-semibold text-[#B45309]">
+                              Sisa:{" "}
+                              {formatRupiah(
+                                Math.max(
+                                  0,
+                                  walkTotal - (Number(walkDpAmount) || 0)
+                                )
+                              )}
+                            </span>
+                          </div>
+                          <IdrInput
+                            value={walkDpAmount}
+                            onValueChange={setWalkDpAmount}
+                            placeholder="10.000"
+                            required
+                            className="rounded-lg bg-white border border-[#1D243B]"
+                            inputClassName="text-xs font-bold py-2 pr-3"
+                          />
+                        </div>
+                      )}
+
+                      {walkPayOption !== "unpaid" &&
+                        (() => {
+                          const matchedCust = customers.find(
+                            (c) =>
+                              (walkPhone.trim() &&
+                                c.phone === walkPhone.trim()) ||
+                              c.name.toLowerCase() ===
+                                walkName.trim().toLowerCase()
+                          );
+                          const memberDeposit =
+                            matchedCust?.deposit_balance ?? 0;
+
+                          return (
+                            <div className="space-y-1.5 pt-1">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-bold text-[#5C6970]">
+                                  Metode Bayar
+                                </span>
+                                {matchedCust && (
+                                  <span className="text-[10px] font-bold text-[#3D2C8D]">
+                                    Deposit: {formatRupiah(memberDeposit)}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setWalkPayMethod("cash")}
+                                  className={`py-2 rounded-xl text-[11px] font-bold border ${
+                                    walkPayMethod === "cash"
+                                      ? "bg-[#D9F4EE] border-[#1D243B] text-[#1D243B]"
+                                      : "bg-white border-[#DFECE7] text-[#5C6970]"
+                                  }`}
+                                >
+                                  Tunai
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setWalkPayMethod("qris_escrow")
+                                  }
+                                  className={`py-2 rounded-xl text-[11px] font-bold border ${
+                                    walkPayMethod === "qris_escrow"
+                                      ? "bg-[#D9F4EE] border-[#1D243B] text-[#1D243B]"
+                                      : "bg-white border-[#DFECE7] text-[#5C6970]"
+                                  }`}
+                                >
+                                  QRIS
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={memberDeposit <= 0}
+                                  onClick={() => setWalkPayMethod("deposit")}
+                                  className={`py-2 rounded-xl text-[11px] font-bold border disabled:opacity-40 ${
+                                    walkPayMethod === "deposit"
+                                      ? "bg-[#E9E4FF] border-[#1D243B] text-[#3D2C8D]"
+                                      : "bg-white border-[#DFECE7] text-[#5C6970]"
+                                  }`}
+                                >
+                                  Deposit
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                    </div>
+                  </div>
+
+                  <div className="bg-[#FFF3B0] rounded-2xl p-4 doobi-card flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] font-semibold text-[#5A5330]">
+                        Total Tagihan
+                      </p>
+                      <p className="font-display text-lg font-bold text-[#1D243B]">
+                        {formatRupiah(walkTotal)}
+                      </p>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={walkSubmitting}
+                      className="px-5 py-2.5 rounded-full bg-[#187A69] text-white text-xs font-bold doobi-btn disabled:opacity-60"
+                    >
+                      {walkSubmitting ? "Menyimpan..." : "Simpan (-2 Poin)"}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </section>
           )}
 
           {activeTab === "pesanan" && (
@@ -1284,14 +2639,6 @@ export default function OwnerDashboard({
                 <h1 className="font-display text-xl font-bold text-[#1D243B]">
                   Kelola Pesanan ({filteredOrders.length})
                 </h1>
-                <button
-                  type="button"
-                  onClick={() => setNewOrderOpen(true)}
-                  className="px-3 py-1.5 rounded-full bg-[#187A69] text-white text-xs font-bold doobi-btn inline-flex items-center gap-1"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Kasir</span>
-                </button>
               </div>
 
               <div className="space-y-2">
@@ -1310,8 +2657,10 @@ export default function OwnerDashboard({
                     [
                       { id: "all", label: "Semua" },
                       { id: "active", label: "Diproses" },
+                      { id: "unweighed", label: "Perlu Ditimbang" },
                       { id: "ready", label: "Siap/Diantar" },
                       { id: "unpaid", label: "Belum Lunas" },
+                      { id: "cancelled", label: "Dibatalkan" },
                     ] as const
                   ).map((f) => (
                     <button
@@ -1327,6 +2676,43 @@ export default function OwnerDashboard({
                       {f.label}
                     </button>
                   ))}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { id: "all", label: "Semua" },
+                        { id: "today", label: "Hari Ini" },
+                        { id: "7d", label: "7 Hari" },
+                      ] as const
+                    ).map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setOrderTimeFilter(t.id)}
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                          orderTimeFilter === t.id
+                            ? "bg-[#D9F4EE] border-[#1D243B] text-[#136A5B]"
+                            : "bg-white border-[#DFECE7] text-[#5C6970]"
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                  <select
+                    value={orderSort}
+                    onChange={(e) =>
+                      setOrderSort(
+                        e.target.value as "newest" | "oldest" | "unpaid_first"
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-full bg-white border border-[#CFE0D9] text-[10px] font-bold text-[#1D243B] focus:outline-none"
+                  >
+                    <option value="newest">Terbaru</option>
+                    <option value="oldest">Terlama</option>
+                    <option value="unpaid_first">Belum Lunas Dulu</option>
+                  </select>
                 </div>
               </div>
 
@@ -1418,6 +2804,8 @@ export default function OwnerDashboard({
                             >
                               {ord.payment_status === "paid"
                                 ? "Lunas"
+                                : (ord.paid_amount ?? 0) > 0
+                                ? `DP ${formatRupiah(ord.paid_amount ?? 0)} • Sisa ${formatRupiah(Math.max(0, ord.total_price - (ord.paid_amount ?? 0)))}`
                                 : "Belum Lunas"}
                             </button>
 
@@ -1434,22 +2822,46 @@ export default function OwnerDashboard({
                             )}
                           </div>
 
-                          <select
-                            value={ord.status}
-                            onChange={(e) =>
-                              handleStatusChange(
-                                ord.id,
-                                e.target.value as OrderStatus
-                              )
-                            }
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border border-[#1D243B] ${meta.bg} ${meta.text}`}
-                          >
-                            {Object.entries(ORDER_STATUS_META).map(([k, v]) => (
-                              <option key={k} value={k}>
-                                {v.label}
-                              </option>
-                            ))}
-                          </select>
+                          {(() => {
+                            const normalizedStatus: OrderStatus =
+                              ord.status === "received" ||
+                              ord.status === "washing" ||
+                              ord.status === "ironing"
+                                ? "washing"
+                                : ord.status === "ready" ||
+                                  ord.status === "delivering"
+                                ? "ready"
+                                : ord.status === "completed"
+                                ? "completed"
+                                : "cancelled";
+                            const selectStyle =
+                              normalizedStatus === "washing"
+                                ? "bg-[#D9F4EE] text-[#136A5B]"
+                                : normalizedStatus === "ready"
+                                ? "bg-[#C8F3D8] text-[#166534]"
+                                : normalizedStatus === "completed"
+                                ? "bg-[#B8F2E6] text-[#1D243B]"
+                                : "bg-[#FEE2E2] text-[#991B1B]";
+                            return (
+                              <select
+                                value={normalizedStatus}
+                                onChange={(e) =>
+                                  handleStatusChange(
+                                    ord.id,
+                                    e.target.value as OrderStatus
+                                  )
+                                }
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border border-[#1D243B] ${selectStyle}`}
+                              >
+                                <option value="washing">Diproses</option>
+                                <option value="ready">
+                                  Siap Diambil / Antar
+                                </option>
+                                <option value="completed">Selesai</option>
+                                <option value="cancelled">Dibatalkan</option>
+                              </select>
+                            );
+                          })()}
                         </div>
                       </div>
                     );
@@ -1461,9 +2873,19 @@ export default function OwnerDashboard({
 
           {activeTab === "pelanggan" && (
             <section className="space-y-3">
-              <h1 className="font-display text-xl font-bold text-[#1D243B]">
-                Data Pelanggan ({customers.length})
-              </h1>
+              <div className="flex items-center justify-between gap-2">
+                <h1 className="font-display text-xl font-bold text-[#1D243B]">
+                  Data Pelanggan ({customers.length})
+                </h1>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("beranda")}
+                  className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Beranda</span>
+                </button>
+              </div>
               {customers.length === 0 ? (
                 <div className="bg-white rounded-2xl p-5 clean-card text-xs text-[#5C6970]">
                   Belum ada data pelanggan. Data otomatis tersimpan saat
@@ -1492,172 +2914,701 @@ export default function OwnerDashboard({
 
           {activeTab === "keuangan" && (
             <section className="space-y-4">
-              <h1 className="font-display text-xl font-bold text-[#1D243B]">
-                Escrow, Token Poin & Langganan
-              </h1>
+              {financeSection === "menu" ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h1 className="font-display text-xl font-bold text-[#1D243B]">
+                        Token & Keuangan
+                      </h1>
+                      <p className="text-[11px] text-[#5C6970]">
+                        Kelola saldo siap ditarik, token poin & pengeluaran.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("beranda")}
+                      className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1 shrink-0"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Beranda</span>
+                    </button>
+                  </div>
 
-              {/* Paket SaaS Card */}
-              <div className="bg-[#FFF3B0] rounded-2xl p-4 doobi-card space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-[11px] font-bold text-[#5A5330]">
-                      Paket Aktif Saat Ini
+                  {/* Feed Menu Keuangan */}
+                  <div className="space-y-3">
+                    {/* 1. Saldo Siap Ditarik */}
+                    <div
+                      onClick={() => setFinanceSection("withdraw")}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ")
+                          setFinanceSection("withdraw");
+                      }}
+                      className="bg-[#D9F4EE] rounded-2xl p-4 doobi-card-sm flex items-center justify-between gap-3 cursor-pointer"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <span className="text-[11px] font-bold text-[#136A5B] flex items-center gap-1">
+                          <Wallet className="w-3.5 h-3.5" />
+                          <span>Saldo Siap Ditarik</span>
+                        </span>
+                        <p className="font-display text-lg font-bold text-[#1D243B]">
+                          {formatRupiah(
+                            Math.max(0, store.escrow_balance - settlementBalance)
+                          )}
+                        </p>
+                        <p className="text-[10px] font-semibold text-[#136A5B]">
+                          {isProActive ? "Withdraw 0% fee" : "Withdraw 2% fee"}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFinanceSection("withdraw");
+                        }}
+                        title="Tarik Saldo"
+                        aria-label="Tarik Saldo"
+                        className="w-11 h-11 shrink-0 rounded-xl bg-white border-[1.5px] border-[#1D243B] shadow-[2px_2px_0px_#1D243B] flex items-center justify-center overflow-hidden p-1 active:translate-y-0.5 transition-all"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src="/tarik-saldo-icon.jpg"
+                          alt="Tarik Saldo"
+                          className="w-full h-full object-contain"
+                        />
+                      </button>
+                    </div>
+
+                    {/* 2. Saldo Settlement H+1 */}
+                    <div
+                      onClick={() => setFinanceSection("settlement")}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ")
+                          setFinanceSection("settlement");
+                      }}
+                      className="bg-[#E9E4FF] rounded-2xl p-4 doobi-card-sm flex items-center justify-between gap-3 cursor-pointer"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <span className="text-[11px] font-bold text-[#3D2C8D] flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Saldo Settlement H+1</span>
+                        </span>
+                        <p className="font-display text-lg font-bold text-[#1D243B]">
+                          {formatRupiah(settlementBalance)}
+                        </p>
+                        <p className="text-[10px] font-semibold text-[#3D2C8D] truncate">
+                          {settlementIntents.length > 0
+                            ? `${settlementIntents.length} transaksi QRIS dalam kliring H+1`
+                            : "Dana QRIS pelanggan dalam proses kliring H+1"}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFinanceSection("settlement");
+                        }}
+                        title="Detail Settlement H+1"
+                        aria-label="Detail Settlement H+1"
+                        className="w-10 h-10 shrink-0 rounded-xl bg-white border-[1.5px] border-[#1D243B] shadow-[2px_2px_0px_#1D243B] flex items-center justify-center text-[#3D2C8D] active:translate-y-0.5 transition-all"
+                      >
+                        <ChevronRight className="w-5 h-5" />
+                      </button>
+                    </div>
+
+                    {/* 3. Token Poin */}
+                    <div
+                      onClick={() => setFinanceSection("topup")}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ")
+                          setFinanceSection("topup");
+                      }}
+                      className="bg-[#FFF3B0] rounded-2xl p-4 doobi-card-sm flex items-center justify-between gap-3 cursor-pointer"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <span className="text-[11px] font-bold text-[#5A5330] flex items-center gap-1">
+                          <Coins className="w-3.5 h-3.5" />
+                          <span>Token Poin</span>
+                        </span>
+                        <p className="font-display text-lg font-bold text-[#1D243B]">
+                          {store.token_points} Poin
+                        </p>
+                        <p className="text-[10px] font-semibold text-[#5A5330]">
+                          2 poin / trx manual
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFinanceSection("topup");
+                        }}
+                        title="Top Up Token Poin"
+                        aria-label="Top Up Token Poin"
+                        className="w-10 h-10 shrink-0 rounded-xl bg-white border-[1.5px] border-[#1D243B] shadow-[2px_2px_0px_#1D243B] flex items-center justify-center text-[#1D243B] active:translate-y-0.5 transition-all"
+                      >
+                        <Plus className="w-5 h-5" />
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : financeSection === "withdraw" ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h1 className="font-display text-lg font-bold text-[#1D243B]">
+                        Tarik Saldo Siap Ditarik
+                      </h1>
+                      <p className="text-[11px] text-[#5C6970]">
+                        Cairkan saldo QRIS pelanggan ke rekeningmu.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFinanceSection("menu")}
+                      className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1 shrink-0"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Kembali</span>
+                    </button>
+                  </div>
+
+                  {/* Ringkasan Saldo */}
+                  {(() => {
+                    const readyBal = Math.max(
+                      0,
+                      store.escrow_balance - settlementBalance
+                    );
+                    const wdGross = Math.max(0, Math.round(Number(wdAmount) || 0));
+                    const feePercent = isProActive
+                      ? SAAS_CONFIG.PRO_WITHDRAW_FEE_PERCENT
+                      : SAAS_CONFIG.FREE_WITHDRAW_FEE_PERCENT;
+                    const wdFee = Math.round((wdGross * feePercent) / 100);
+                    const wdNet = Math.max(0, wdGross - wdFee);
+                    const remainingAfter = Math.max(0, readyBal - wdGross);
+                    const isOverBalance = wdGross > readyBal;
+                    const isBelowMin = wdGross > 0 && wdGross < 10000;
+
+                    return (
+                      <>
+                        <div className="bg-[#D9F4EE] rounded-2xl p-4 doobi-card-sm flex items-center justify-between">
+                          <div>
+                            <p className="text-[11px] font-bold text-[#136A5B]">
+                              Saldo Siap Ditarik
+                            </p>
+                            <p className="font-display text-xl font-bold text-[#1D243B]">
+                              {formatRupiah(readyBal)}
+                            </p>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-full bg-white border border-[#1D243B] text-[10px] font-bold">
+                            {isProActive ? "Fee 0%" : "Fee 2%"}
+                          </span>
+                        </div>
+
+                        <form
+                          onSubmit={handleWithdraw}
+                          className="bg-white rounded-2xl p-4 doobi-card-sm space-y-3 text-xs"
+                        >
+                          <div className="flex items-center justify-between">
+                            <p className="font-bold text-[#1D243B]">
+                              Formulir & Kalkulator Pencairan
+                            </p>
+                            <span className="text-[10px] font-bold text-[#5C6970]">
+                              Min. Rp10.000
+                            </span>
+                          </div>
+
+                          <div className="space-y-2">
+                            <IdrInput
+                              value={wdAmount}
+                              onValueChange={setWdAmount}
+                              placeholder="Nominal tarik (min. 10.000)"
+                              required
+                              className="rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus-within:border-[#1D243B]"
+                              inputClassName="text-xs font-bold py-2 pr-3"
+                            />
+
+                            {/* Pilihan Persentase Cepat */}
+                            <div className="grid grid-cols-4 gap-1.5">
+                              {[
+                                { label: "25%", pct: 0.25 },
+                                { label: "50%", pct: 0.5 },
+                                { label: "75%", pct: 0.75 },
+                                { label: "Semua", pct: 1 },
+                              ].map((opt) => {
+                                const val = Math.floor(readyBal * opt.pct);
+                                return (
+                                  <button
+                                    key={opt.label}
+                                    type="button"
+                                    disabled={readyBal < 10000}
+                                    onClick={() => setWdAmount(String(val))}
+                                    className="py-1.5 rounded-xl text-[11px] font-bold border border-[#DFECE7] bg-[#F8FCFA] hover:border-[#1D243B] hover:bg-[#D9F4EE] text-[#1D243B] disabled:opacity-40 transition-colors"
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {isOverBalance && (
+                              <p className="text-[11px] font-semibold text-[#991B1B]">
+                                Nominal melebihi Saldo Siap Ditarik (
+                                {formatRupiah(readyBal)}).
+                              </p>
+                            )}
+                            {isBelowMin && (
+                              <p className="text-[11px] font-semibold text-[#B45309]">
+                                Minimal penarikan adalah Rp10.000.
+                              </p>
+                            )}
+                          </div>
+
+                          {/* Kalkulator Rincian Transparan */}
+                          <div className="bg-[#F8FCFA] rounded-2xl p-3.5 border-[1.5px] border-[#1D243B] space-y-2">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="text-[#5C6970]">
+                                Nominal Penarikan
+                              </span>
+                              <span className="font-bold text-[#1D243B]">
+                                {formatRupiah(wdGross)}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="text-[#5C6970] flex items-center gap-1.5">
+                                <span>Biaya Layanan ({feePercent}%)</span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold border border-[#1D243B] ${
+                                    isProActive
+                                      ? "bg-[#C8F3D8] text-[#166534]"
+                                      : "bg-[#FFF3B0] text-[#5A5330]"
+                                  }`}
+                                >
+                                  {isProActive ? "Pro 0%" : "Free 2%"}
+                                </span>
+                              </span>
+                              <span className="font-bold text-[#991B1B]">
+                                -{formatRupiah(wdFee)}
+                              </span>
+                            </div>
+                            <div className="border-t border-dashed border-[#CFE0D9] pt-2 flex items-center justify-between">
+                              <span className="text-xs font-bold text-[#1D243B]">
+                                Dana Bersih Diterima
+                              </span>
+                              <span className="font-display text-base font-bold text-[#187A69]">
+                                {formatRupiah(wdNet)}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[10px] text-[#5C6970]">
+                              <span>Sisa Saldo Setelah Tarik</span>
+                              <span className="font-semibold">
+                                {formatRupiah(remainingAfter)}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Pilih Rekening Tujuan Tersimpan */}
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <label className="text-[11px] font-bold text-[#1D243B]">
+                                Rekening Tujuan Pencairan
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveTab("pengaturan");
+                                  setSettingsSection("rekening");
+                                }}
+                                className="text-[11px] font-bold text-[#187A69] hover:underline"
+                              >
+                                {store.payout_bank && store.payout_account_number
+                                  ? "Ubah Rekening →"
+                                  : "Atur Rekening →"}
+                              </button>
+                            </div>
+
+                            {store.payout_bank &&
+                            store.payout_account_number &&
+                            store.payout_account_name ? (
+                              <>
+                                <select
+                                  value={wdAccNum || store.payout_account_number}
+                                  onChange={(e) => {
+                                    if (e.target.value) {
+                                      setWdBank(store.payout_bank ?? "");
+                                      setWdAccNum(
+                                        store.payout_account_number ?? ""
+                                      );
+                                      setWdAccName(
+                                        store.payout_account_name ?? ""
+                                      );
+                                    }
+                                  }}
+                                  required
+                                  className="w-full px-3 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-bold text-[#1D243B] focus:outline-none focus:border-[#1D243B]"
+                                >
+                                  <option value={store.payout_account_number}>
+                                    {store.payout_bank} •{" "}
+                                    {store.payout_account_number} (
+                                    {store.payout_account_name})
+                                  </option>
+                                </select>
+                                <div className="bg-[#D9F4EE]/60 rounded-xl px-3 py-2 border border-[#CFE0D9] flex items-center justify-between gap-2 text-[11px]">
+                                  <div className="min-w-0">
+                                    <p className="font-bold text-[#1D243B] truncate">
+                                      {store.payout_bank} —{" "}
+                                      {store.payout_account_number}
+                                    </p>
+                                    <p className="text-[#136A5B] truncate">
+                                      a.n. {store.payout_account_name}
+                                    </p>
+                                  </div>
+                                  <span className="px-2 py-0.5 rounded-full bg-white border border-[#1D243B] text-[9px] font-bold shrink-0">
+                                    Tersimpan
+                                  </span>
+                                </div>
+                              </>
+                            ) : (
+                              <div className="bg-[#FFF3B0] rounded-xl p-3 border border-[#1D243B] space-y-2 text-[11px]">
+                                <p className="font-semibold text-[#5A5330]">
+                                  Belum ada rekening pencairan tersimpan. Simpan
+                                  rekening di Pengaturan terlebih dahulu.
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveTab("pengaturan");
+                                    setSettingsSection("rekening");
+                                  }}
+                                  className="w-full py-2 rounded-full bg-white text-[#1D243B] font-bold doobi-btn"
+                                >
+                                  Buka Pengaturan Rekening →
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={
+                              wdSubmitting ||
+                              !store.payout_bank ||
+                              !store.payout_account_number ||
+                              !store.payout_account_name ||
+                              readyBal < 10000 ||
+                              wdGross < 10000 ||
+                              isOverBalance
+                            }
+                            className="w-full py-2.5 rounded-full bg-[#187A69] text-white font-bold doobi-btn disabled:opacity-50"
+                          >
+                            {wdSubmitting
+                              ? "Memproses..."
+                              : wdGross >= 10000 && !isOverBalance
+                              ? `Ajukan Pencairan (${formatRupiah(wdNet)} Bersih)`
+                              : isProActive
+                              ? "Ajukan Tarik Saldo (Fee 0%)"
+                              : "Ajukan Tarik Saldo (Potongan 2%)"}
+                          </button>
+                        </form>
+                      </>
+                    );
+                  })()}
+
+                  {/* Riwayat Penarikan */}
+                  {withdrawals.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-bold text-[#1D243B]">
+                        Riwayat Penarikan
+                      </p>
+                      {withdrawals.map((w) => (
+                        <div
+                          key={w.id}
+                          className="bg-white rounded-xl px-3.5 py-2.5 clean-card flex items-center justify-between text-xs"
+                        >
+                          <div>
+                            <p className="font-bold text-[#1D243B]">
+                              {w.bank_name} • {w.account_number}
+                            </p>
+                            <p className="text-[10px] text-[#5C6970]">
+                              Fee {w.fee_percent}% ({formatRupiah(w.fee_amount)})
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p className="font-bold text-[#187A69]">
+                              {formatRupiah(w.net_amount)}
+                            </p>
+                            <span className="text-[10px] uppercase font-bold text-[#B45309]">
+                              {w.status}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : financeSection === "topup" ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h1 className="font-display text-lg font-bold text-[#1D243B]">
+                        Top Up Token Poin
+                      </h1>
+                      <p className="text-[11px] text-[#5C6970]">
+                        Isi token poin untuk transaksi kasir manual.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFinanceSection("menu")}
+                      className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1 shrink-0"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Kembali</span>
+                    </button>
+                  </div>
+
+                  {/* Ringkasan Token */}
+                  <div className="bg-[#FFF3B0] rounded-2xl p-4 doobi-card-sm flex items-center justify-between">
+                    <div>
+                      <p className="text-[11px] font-bold text-[#5A5330]">
+                        Saldo Token Poin Saat Ini
+                      </p>
+                      <p className="font-display text-xl font-bold text-[#1D243B]">
+                        {store.token_points} Poin
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-white border border-[#1D243B] text-[10px] font-bold">
+                      2 Poin / Trx
+                    </span>
+                  </div>
+
+                  {/* Form Deposit Token Poin */}
+                  <div className="bg-white rounded-2xl p-4 doobi-card-sm space-y-3">
+                    <p className="text-xs font-bold text-[#1D243B]">
+                      Pilih atau Ketik Nominal Deposit
                     </p>
-                    <p className="font-display text-lg font-bold text-[#1D243B]">
-                      {isProActive ? "Mode Langganan Pro" : "Mode Free"}
+                    <p className="text-[11px] text-[#5C6970]">
+                      Min. deposit Rp1.000 = 10 Poin. 1 transaksi kasir manual =
+                      2 Poin.
+                    </p>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[2000, 5000, 10000, 25000].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setDepositAmount(String(amt))}
+                          className={`py-1.5 rounded-xl text-[11px] font-bold border ${
+                            Number(depositAmount) === amt
+                              ? "bg-[#7CE0CE] border-[#1D243B] text-[#1D243B]"
+                              : "bg-[#F8FCFA] border-[#DFECE7] text-[#5C6970]"
+                          }`}
+                        >
+                          {amt / 1000}rb
+                        </button>
+                      ))}
+                    </div>
+                    <IdrInput
+                      value={depositAmount}
+                      onValueChange={setDepositAmount}
+                      placeholder="5.000"
+                      className="rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus-within:border-[#1D243B]"
+                      inputClassName="text-xs font-bold py-2 pr-3"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          startSaasQris("token_deposit", Number(depositAmount))
+                        }
+                        className="py-2.5 px-3 rounded-xl bg-[#7CE0CE] text-[#1D243B] text-xs font-bold doobi-btn"
+                      >
+                        Bayar QRIS
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          payingWithBalance ||
+                          store.escrow_balance <
+                            Math.max(1000, Number(depositAmount) || 0)
+                        }
+                        onClick={() =>
+                          setBalanceConfirmModal({
+                            intentType: "token_deposit",
+                            amount: Math.max(
+                              SAAS_CONFIG.MIN_TOKEN_DEPOSIT_RP,
+                              Number(depositAmount) || 0
+                            ),
+                          })
+                        }
+                        className="py-2.5 px-3 rounded-xl bg-[#FFF3B0] text-[#1D243B] text-xs font-bold doobi-btn disabled:opacity-50"
+                      >
+                        {payingWithBalance ? "Memproses..." : "Potong Saldo"}
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-[#5C6970]">
+                      Potong Saldo tersedia:{" "}
+                      <strong className="text-[#187A69]">
+                        {formatRupiah(store.escrow_balance)}
+                      </strong>{" "}
+                      (Saldo Siap Ditarik / Settlement).
                     </p>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full bg-white border border-[#1D243B] text-[11px] font-bold">
-                    {isProActive ? "Fee Withdraw 0%" : "Fee Withdraw 2%"}
-                  </span>
-                </div>
-                {!isProActive && (
-                  <button
-                    type="button"
-                    onClick={() => startSaasQris("subscription")}
-                    className="w-full py-2.5 rounded-full bg-[#187A69] text-white text-xs font-bold doobi-btn"
-                  >
-                    Upgrade Pro Rp99.000/bln (0% Fee + 1.000 Poin) →
-                  </button>
-                )}
-              </div>
-
-              {/* Token Poin & Deposit (Min 1k = 10 Poin, Kode Unik 50-200) */}
-              <div className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#1D243B]">
-                    Saldo Token Poin (Kasir Manual)
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#D9F4EE] border border-[#1D243B] text-xs font-bold">
-                    {store.token_points} Poin
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#5C6970]">
-                  Min. deposit Rp1.000 = 10 Poin. 1 transaksi kasir manual = 2
-                  Poin.
-                </p>
-                <div className="flex gap-2">
-                  <input
-                    type="number"
-                    min="1000"
-                    step="1000"
-                    value={depositAmount}
-                    onChange={(e) => setDepositAmount(e.target.value)}
-                    className="flex-1 px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-xs font-bold focus:outline-none focus:border-[#1D243B]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      startSaasQris("token_deposit", Number(depositAmount))
-                    }
-                    className="px-4 py-2 rounded-xl bg-[#7CE0CE] text-[#1D243B] text-xs font-bold doobi-btn"
-                  >
-                    Deposit QRIS
-                  </button>
-                </div>
-              </div>
-
-              {/* Saldo Escrow & Penarikan (Withdraw) */}
-              <form
-                onSubmit={handleWithdraw}
-                className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2.5 text-xs"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-[#1D243B]">
-                    Tarik Saldo Escrow
-                  </span>
-                  <span className="font-display text-sm font-bold text-[#187A69]">
-                    {formatRupiah(store.escrow_balance)}
-                  </span>
-                </div>
-                <input
-                  type="number"
-                  min="10000"
-                  placeholder="Nominal tarik (min. Rp10.000)"
-                  value={wdAmount}
-                  onChange={(e) => setWdAmount(e.target.value)}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus:outline-none focus:border-[#1D243B]"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    placeholder="Bank / e-Wallet"
-                    value={wdBank}
-                    onChange={(e) => setWdBank(e.target.value)}
-                    required
-                    className="px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus:outline-none focus:border-[#1D243B]"
-                  />
-                  <input
-                    type="text"
-                    placeholder="No. Rekening / HP"
-                    value={wdAccNum}
-                    onChange={(e) => setWdAccNum(e.target.value)}
-                    required
-                    className="px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus:outline-none focus:border-[#1D243B]"
-                  />
-                </div>
-                <input
-                  type="text"
-                  placeholder="Atas Nama Rekening"
-                  value={wdAccName}
-                  onChange={(e) => setWdAccName(e.target.value)}
-                  required
-                  className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus:outline-none focus:border-[#1D243B]"
-                />
-                <button
-                  type="submit"
-                  disabled={wdSubmitting || store.escrow_balance < 10000}
-                  className="w-full py-2.5 rounded-full bg-[#187A69] text-white font-bold doobi-btn disabled:opacity-50"
-                >
-                  {wdSubmitting
-                    ? "Memproses..."
-                    : isProActive
-                    ? "Ajukan Tarik Saldo (Fee 0%)"
-                    : "Ajukan Tarik Saldo (Potongan 2%)"}
-                </button>
-              </form>
-
-              {/* Riwayat Penarikan */}
-              {withdrawals.length > 0 && (
-                <div className="space-y-1.5">
-                  <p className="text-xs font-bold text-[#1D243B]">
-                    Riwayat Penarikan
-                  </p>
-                  {withdrawals.map((w) => (
-                    <div
-                      key={w.id}
-                      className="bg-white rounded-xl px-3.5 py-2.5 clean-card flex items-center justify-between text-xs"
-                    >
-                      <div>
-                        <p className="font-bold text-[#1D243B]">
-                          {w.bank_name} • {w.account_number}
-                        </p>
-                        <p className="text-[10px] text-[#5C6970]">
-                          Fee {w.fee_percent}% ({formatRupiah(w.fee_amount)})
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <p className="font-bold text-[#187A69]">
-                          {formatRupiah(w.net_amount)}
-                        </p>
-                        <span className="text-[10px] uppercase font-bold text-[#B45309]">
-                          {w.status}
-                        </span>
-                      </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h1 className="font-display text-lg font-bold text-[#1D243B]">
+                        Saldo Settlement H+1
+                      </h1>
+                      <p className="text-[11px] text-[#5C6970]">
+                        Dana QRIS pelanggan dalam masa kliring H+1.
+                      </p>
                     </div>
-                  ))}
-                </div>
-              )}
+                    <button
+                      type="button"
+                      onClick={() => setFinanceSection("menu")}
+                      className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1 shrink-0"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Kembali</span>
+                    </button>
+                  </div>
 
-              {/* Catat Pengeluaran */}
+                  <div className="bg-[#E9E4FF] rounded-2xl p-4 doobi-card-sm space-y-1">
+                    <p className="text-[11px] font-bold text-[#3D2C8D]">
+                      Total Dalam Kliring (H+1)
+                    </p>
+                    <p className="font-display text-2xl font-bold text-[#1D243B]">
+                      {formatRupiah(settlementBalance)}
+                    </p>
+                    <p className="text-[11px] text-[#3D2C8D]">
+                      Setiap transaksi QRIS yang lunas akan otomatis masuk ke{" "}
+                      <strong>Saldo Siap Ditarik</strong> setelah H+1 (24 jam).
+                    </p>
+                  </div>
+
+                  {settlementIntents.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-bold text-[#1D243B]">
+                        Transaksi QRIS Dalam Kliring ({settlementIntents.length})
+                      </p>
+                      {settlementIntents.map((item) => (
+                        <div
+                          key={item.id}
+                          className="bg-white rounded-xl px-3.5 py-2.5 clean-card flex items-center justify-between text-xs"
+                        >
+                          <div>
+                            <p className="font-bold text-[#1D243B]">
+                              Pembayaran QRIS
+                            </p>
+                            <p className="text-[10px] text-[#5C6970]">
+                              Masuk siap tarik:{" "}
+                              {new Date(item.release_at).toLocaleString(
+                                "id-ID",
+                                {
+                                  day: "numeric",
+                                  month: "short",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                }
+                              )}
+                            </p>
+                          </div>
+                          <span className="font-bold text-[#3D2C8D]">
+                            {formatRupiah(item.base_amount)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2 text-xs">
+                    <p className="font-bold text-[#1D243B]">
+                      Cara Kerja Settlement H+1
+                    </p>
+                    <ul className="space-y-1.5 text-[11px] text-[#5C6970]">
+                      <li>
+                        1. Pelanggan membayar via QRIS dan terverifikasi
+                        otomatis.
+                      </li>
+                      <li>
+                        2. Dana masuk masa tunggu kliring bank/QRIS selama H+1.
+                      </li>
+                      <li>
+                        3. Setelah selesai, dana otomatis berpindah ke{" "}
+                        <strong className="text-[#1D243B]">
+                          Saldo Siap Ditarik
+                        </strong>
+                        .
+                      </li>
+                    </ul>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+
+          {activeTab === "pengeluaran" && (
+            <section className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h1 className="font-display text-xl font-bold text-[#1D243B]">
+                    Pengeluaran Operasional
+                  </h1>
+                  <p className="text-[11px] text-[#5C6970]">
+                    Catat biaya deterjen, pewangi, listrik, dll.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("beranda")}
+                  className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1 shrink-0"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Beranda</span>
+                </button>
+              </div>
+
+              <div className="bg-[#FFF3B0] rounded-2xl p-4 doobi-card-sm flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-bold text-[#5A5330]">
+                    Total Pengeluaran Tercatat
+                  </p>
+                  <p className="font-display text-xl font-bold text-[#1D243B]">
+                    {formatRupiah(expenses.reduce((s, e) => s + e.amount, 0))}
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-white border border-[#1D243B] text-[10px] font-bold">
+                  {expenses.length} Catatan
+                </span>
+              </div>
+
               <form
                 onSubmit={handleAddExpense}
-                className="bg-white rounded-2xl p-4 clean-card space-y-2.5"
+                className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2.5"
               >
-                <p className="text-xs font-bold text-[#1D243B]">
-                  Catat Pengeluaran Operasional
-                </p>
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold text-[#1D243B]">
+                    {editingExpId
+                      ? "Edit Catatan Pengeluaran"
+                      : "Tambah Catatan Pengeluaran"}
+                  </p>
+                  {editingExpId && (
+                    <button
+                      type="button"
+                      onClick={handleCancelEditExpense}
+                      className="text-[11px] font-bold text-[#991B1B] hover:underline"
+                    >
+                      Batal Edit
+                    </button>
+                  )}
+                </div>
                 <input
                   type="text"
                   placeholder="Keperluan (cth: Beli Pewangi)"
@@ -1666,307 +3617,1832 @@ export default function OwnerDashboard({
                   className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-xs focus:outline-none focus:border-[#1D243B]"
                 />
                 <div className="flex gap-2">
-                  <input
-                    type="number"
-                    placeholder="Nominal (Rp)"
+                  <IdrInput
                     value={expAmount}
-                    onChange={(e) => setExpAmount(e.target.value)}
-                    className="flex-1 px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-xs focus:outline-none focus:border-[#1D243B]"
+                    onValueChange={setExpAmount}
+                    placeholder="50.000"
+                    className="flex-1 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus-within:border-[#1D243B]"
+                    inputClassName="text-xs font-bold py-2 pr-3"
                   />
                   <button
                     type="submit"
                     className="px-4 py-2 rounded-xl bg-[#1D243B] text-white text-xs font-bold"
                   >
-                    Tambah
+                    {editingExpId ? "Simpan" : "Tambah"}
                   </button>
                 </div>
               </form>
+
+              {expenses.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-[#1D243B]">
+                    Riwayat Pengeluaran
+                  </p>
+                  {expenses.map((exp) => (
+                    <div
+                      key={exp.id}
+                      className="bg-white rounded-xl px-3.5 py-2.5 clean-card flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-[#1D243B] truncate">
+                          {exp.title}
+                        </p>
+                        <p className="text-[10px] text-[#5C6970]">
+                          {new Date(exp.created_at).toLocaleDateString("id-ID", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-bold text-[#991B1B]">
+                          -{formatRupiah(exp.amount)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditExpense(exp)}
+                          title="Edit pengeluaran"
+                          aria-label="Edit pengeluaran"
+                          className="p-1.5 rounded-lg bg-[#FFF3B0] border border-[#1D243B] text-[#1D243B]"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteExpense(exp.id)}
+                          title="Hapus pengeluaran"
+                          aria-label="Hapus pengeluaran"
+                          className="p-1.5 rounded-lg bg-[#FEE2E2] border border-[#1D243B] text-[#991B1B]"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {activeTab === "deposit_member" && (
+            <section className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h1 className="font-display text-xl font-bold text-[#1D243B]">
+                    Deposit Member
+                  </h1>
+                  <p className="text-[11px] text-[#5C6970]">
+                    Kelola saldo titipan & langganan bulanan member.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("beranda")}
+                  className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1 shrink-0"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Beranda</span>
+                </button>
+              </div>
+
+              <div className="bg-[#E9E4FF] rounded-2xl p-4 doobi-card-sm flex items-center justify-between">
+                <div>
+                  <p className="text-[11px] font-bold text-[#3D2C8D]">
+                    Total Saldo Deposit Member
+                  </p>
+                  <p className="font-display text-xl font-bold text-[#1D243B]">
+                    {formatRupiah(
+                      customers.reduce(
+                        (s, c) => s + (c.deposit_balance ?? 0),
+                        0
+                      )
+                    )}
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-white border border-[#1D243B] text-[10px] font-bold">
+                  {customers.length} Member
+                </span>
+              </div>
+
+              {customers.length === 0 ? (
+                <div className="bg-white rounded-2xl p-5 clean-card text-xs text-[#5C6970] text-center">
+                  Belum ada member terdaftar. Data member otomatis tersimpan
+                  saat pelanggan memesan via Link-in-Bio atau kasir.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {customers.map((c) => (
+                    <div
+                      key={c.id ?? c.phone}
+                      className="bg-white rounded-2xl p-4 doobi-card-sm flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-[#1D243B] truncate">
+                          {c.name}
+                        </p>
+                        <p className="text-xs text-[#188B77] font-semibold">
+                          {c.phone.startsWith("OFFLINE-")
+                            ? "Pelanggan Offline"
+                            : c.phone}
+                        </p>
+                        <p className="text-[11px] text-[#5C6970] truncate">
+                          {c.address}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0 space-y-1.5">
+                        <div>
+                          <p className="text-[10px] text-[#5C6970]">Deposit</p>
+                          <p className="font-display text-sm font-bold text-[#3D2C8D]">
+                            {formatRupiah(c.deposit_balance ?? 0)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDepositModalCustomer(c);
+                            setDepositMemberAmount("50000");
+                          }}
+                          className="px-2.5 py-1 rounded-full bg-[#FFF3B0] border border-[#1D243B] text-[10px] font-bold text-[#1D243B]"
+                        >
+                          + Isi Deposit
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
           )}
 
           {activeTab === "pengaturan" && (
             <section className="space-y-3">
-              <h1 className="font-display text-xl font-bold text-[#1D243B]">
-                Pengaturan Toko & Layanan
-              </h1>
-
-              <form
-                onSubmit={handleSaveStoreConfig}
-                className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2.5 text-xs"
-              >
-                <p className="font-bold text-[#1D243B]">
-                  Identitas & Link-in-Bio Toko
-                </p>
-                <div className="space-y-1">
-                  <label className="text-[11px] text-[#5C6970]">
-                    Nama Laundry
-                  </label>
-                  <input
-                    type="text"
-                    value={store.name}
-                    onChange={(e) =>
-                      setStore({ ...store, name: e.target.value })
-                    }
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-semibold focus:outline-none focus:border-[#1D243B]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] text-[#5C6970]">
-                    Slug Link Unik ({origin}/...)
-                  </label>
-                  <input
-                    type="text"
-                    value={store.slug}
-                    onChange={(e) =>
-                      setStore({ ...store, slug: e.target.value })
-                    }
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-semibold focus:outline-none focus:border-[#1D243B]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] text-[#5C6970]">
-                    Link Google Maps Toko (untuk Antar Sendiri)
-                  </label>
-                  <input
-                    type="url"
-                    placeholder="https://maps.google.com/..."
-                    value={store.maps_url ?? ""}
-                    onChange={(e) =>
-                      setStore({ ...store, maps_url: e.target.value })
-                    }
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-semibold focus:outline-none focus:border-[#1D243B]"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <label className="text-[11px] text-[#5C6970]">
-                      Ongkos Antar-Jemput (Rp)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={store.delivery_fee ?? 0}
-                      onChange={(e) =>
-                        setStore({
-                          ...store,
-                          delivery_fee: Number(e.target.value) || 0,
-                        })
-                      }
-                      className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-bold focus:outline-none focus:border-[#1D243B]"
-                    />
+              {settingsSection === "menu" ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h1 className="font-display text-xl font-bold text-[#1D243B]">
+                        Pengaturan
+                      </h1>
+                      <p className="text-[11px] text-[#5C6970]">
+                        Kelola profil toko, link bio, ongkir & akun.
+                      </p>
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] text-[#5C6970]">
-                      Gratis Ongkir Min. (Rp)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={store.free_delivery_min ?? 0}
-                      onChange={(e) =>
-                        setStore({
-                          ...store,
-                          free_delivery_min: Number(e.target.value) || 0,
-                        })
-                      }
-                      className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-bold focus:outline-none focus:border-[#1D243B]"
-                    />
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] text-[#5C6970]">
-                    Telegram Chat ID (Notif Order Masuk)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Kirim /start ke bot eCuci untuk dapat ID"
-                    value={store.telegram_chat_id ?? ""}
-                    onChange={(e) =>
-                      setStore({
-                        ...store,
-                        telegram_chat_id: e.target.value,
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-semibold focus:outline-none focus:border-[#1D243B]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] text-[#5C6970]">
-                    Akun Google Owner
-                  </label>
-                  <p className="font-semibold text-[#187A69]">
-                    {ownerEmail ?? store.owner_email}
-                  </p>
-                </div>
-                <button
-                  type="submit"
-                  className="w-full py-2 rounded-full bg-[#FFF3B0] text-[#1D243B] font-bold doobi-btn"
-                >
-                  Simpan Identitas Toko
-                </button>
-              </form>
 
-              <div className="bg-white rounded-2xl p-4 doobi-card-sm space-y-3">
-                <p className="text-xs font-bold text-[#1D243B]">
-                  Kelola Layanan ({services.length})
-                </p>
-
-                <form
-                  onSubmit={handleAddService}
-                  className="bg-[#F8FCFA] p-3 rounded-xl border border-[#DFECE7] space-y-2"
-                >
-                  <p className="text-[11px] font-bold text-[#187A69]">
-                    + Tambah Layanan Baru
-                  </p>
-                  <input
-                    type="text"
-                    placeholder="Nama layanan (cth: Cuci Bedcover)"
-                    value={newSvcName}
-                    onChange={(e) => setNewSvcName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-white border border-[#CFE0D9] text-xs focus:outline-none focus:border-[#1D243B]"
-                  />
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <input
-                      type="number"
-                      placeholder="Harga (Rp)"
-                      value={newSvcPrice}
-                      onChange={(e) => setNewSvcPrice(e.target.value)}
-                      className="px-2.5 py-2 rounded-lg bg-white border border-[#CFE0D9] text-xs focus:outline-none focus:border-[#1D243B]"
-                    />
-                    <select
-                      value={newSvcUnit}
-                      onChange={(e) =>
-                        setNewSvcUnit(
-                          e.target.value as "kg" | "item" | "paket"
-                        )
-                      }
-                      className="px-2 py-2 rounded-lg bg-white border border-[#CFE0D9] text-xs font-semibold"
+                  {/* Ringkasan Akun & Toko */}
+                  <div className="bg-white rounded-2xl p-4 doobi-card flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-2xl bg-[#D9F4EE] border-[1.5px] border-[#1D243B] flex items-center justify-center shrink-0">
+                        <Store className="w-5 h-5 text-[#187A69]" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-[#1D243B] truncate">
+                          {store.name}
+                        </p>
+                        <p className="text-[11px] text-[#5C6970] truncate">
+                          {ownerEmail ?? store.owner_email}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full border border-[#1D243B] text-[10px] font-bold shrink-0 ${
+                        isProActive ? "bg-[#FFF3B0]" : "bg-[#D9F4EE]"
+                      }`}
                     >
-                      <option value="kg">per kg</option>
-                      <option value="item">per item</option>
-                      <option value="paket">per paket</option>
-                    </select>
-                    <select
-                      value={newSvcIcon}
-                      onChange={(e) =>
-                        setNewSvcIcon(
-                          e.target.value as
-                            | "shirt"
-                            | "washer"
-                            | "bolt"
-                            | "scooter"
-                        )
-                      }
-                      className="px-2 py-2 rounded-lg bg-white border border-[#CFE0D9] text-xs font-semibold"
-                    >
-                      <option value="shirt">Ikon Baju</option>
-                      <option value="washer">Ikon Mesin</option>
-                      <option value="bolt">Ikon Kilat</option>
-                      <option value="scooter">Ikon Kurir</option>
-                    </select>
+                      {isProActive ? "Pro 99k" : "Mode Free"}
+                    </span>
                   </div>
-                  <button
-                    type="submit"
-                    className="w-full py-2 rounded-full bg-[#187A69] text-white text-xs font-bold doobi-btn"
-                  >
-                    + Tambah Layanan
-                  </button>
-                </form>
 
-                <div className="space-y-2">
-                  {services.map((svc) => {
-                    const active = svc.is_active !== false;
-                    return (
-                      <div
-                        key={svc.id}
-                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs ${
-                          active
-                            ? "bg-white border-[#DFECE7]"
-                            : "bg-[#F3F4F6] border-[#E5E7EB] opacity-70"
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <p className="font-bold text-[#1D243B] truncate">
-                            {svc.name} ({svc.unit})
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleService(svc)}
-                            className={`text-[10px] font-bold ${
-                              active ? "text-[#188B77]" : "text-[#6B7280]"
-                            }`}
-                          >
-                            {active
-                              ? "● Aktif (klik nonaktifkan)"
-                              : "○ Nonaktif (klik aktifkan)"}
-                          </button>
+                  {/* Feed Menu Pengaturan */}
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setSettingsSection("toko")}
+                      className="w-full bg-white rounded-2xl p-3.5 doobi-card-sm flex items-center justify-between gap-3 text-left hover:bg-[#F8FCFA]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-[#D9F4EE] border border-[#1D243B] flex items-center justify-center shrink-0">
+                          <Store className="w-4 h-4 text-[#187A69]" />
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <input
-                            type="number"
-                            value={svc.price}
-                            onChange={(e) =>
-                              handlePriceChange(
-                                svc,
-                                Number(e.target.value) || 0
-                              )
-                            }
-                            className="w-24 px-2 py-1.5 rounded-lg bg-[#F8FCFA] border border-[#CFE0D9] text-right font-bold focus:outline-none focus:border-[#1D243B]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteService(svc.id)}
-                            title="Hapus layanan"
-                            className="p-1.5 rounded-lg bg-[#FEE2E2] text-[#991B1B] border border-[#FECACA]"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1D243B]">
+                            Identitas & Profil Toko
+                          </p>
+                          <p className="text-[11px] text-[#5C6970] truncate">
+                            Nama laundry & slug Link-in-Bio (/{store.slug})
+                          </p>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
+                      <ChevronRight className="w-4 h-4 text-[#5C6970] shrink-0" />
+                    </button>
 
-              <Link
-                href={`/${store.slug}`}
-                className="inline-flex items-center justify-center w-full py-2.5 rounded-full bg-[#D9F4EE] text-[#1D243B] text-xs font-bold doobi-btn"
-              >
-                Lihat Halaman Pelanggan (Link-in-Bio) →
-              </Link>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsSection("link_bio")}
+                      className="w-full bg-white rounded-2xl p-3.5 doobi-card-sm flex items-center justify-between gap-3 text-left hover:bg-[#F8FCFA]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-[#FFF3B0] border border-[#1D243B] flex items-center justify-center shrink-0">
+                          <QrCode className="w-4 h-4 text-[#1D243B]" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1D243B]">
+                            Link-in-Bio & QR Code Toko
+                          </p>
+                          <p className="text-[11px] text-[#5C6970] truncate">
+                            Salin tautan pelanggan, unduh QR & pratinjau toko
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#5C6970] shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSettingsSection("ongkir")}
+                      className="w-full bg-white rounded-2xl p-3.5 doobi-card-sm flex items-center justify-between gap-3 text-left hover:bg-[#F8FCFA]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-[#E9E4FF] border border-[#1D243B] flex items-center justify-center shrink-0">
+                          <MapPin className="w-4 h-4 text-[#3D2C8D]" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1D243B]">
+                            Ongkos Kirim & Google Maps
+                          </p>
+                          <p className="text-[11px] text-[#5C6970] truncate">
+                            Tarif antar-jemput, gratis ongkir & lokasi toko
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#5C6970] shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSettingsSection("laporan")}
+                      className="w-full bg-white rounded-2xl p-3.5 doobi-card-sm flex items-center justify-between gap-3 text-left hover:bg-[#F8FCFA]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-[#D9F4EE] border border-[#1D243B] flex items-center justify-center shrink-0">
+                          <BarChart3 className="w-4 h-4 text-[#187A69]" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1D243B]">
+                            Laporan Keuangan
+                          </p>
+                          <p className="text-[11px] text-[#5C6970] truncate">
+                            Rekap omzet, kas masuk, pengeluaran & laba bersih
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#5C6970] shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSettingsSection("rekening")}
+                      className="w-full bg-white rounded-2xl p-3.5 doobi-card-sm flex items-center justify-between gap-3 text-left hover:bg-[#F8FCFA]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-[#FFF3B0] border border-[#1D243B] flex items-center justify-center shrink-0">
+                          <Landmark className="w-4 h-4 text-[#1D243B]" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1D243B]">
+                            Rekening Pencairan
+                          </p>
+                          <p className="text-[11px] text-[#5C6970] truncate">
+                            {store.payout_bank && store.payout_account_number
+                              ? `${store.payout_bank} • ${store.payout_account_number}`
+                              : "Atur bank / e-wallet untuk tarik saldo"}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#5C6970] shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSettingsSection("paket")}
+                      className="w-full bg-white rounded-2xl p-3.5 doobi-card-sm flex items-center justify-between gap-3 text-left hover:bg-[#F8FCFA]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-[#FFF3B0] border border-[#1D243B] flex items-center justify-center shrink-0">
+                          <Crown className="w-4 h-4 text-[#B45309]" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1D243B]">
+                            Paket Langganan & Upgrade Pro
+                          </p>
+                          <p className="text-[11px] text-[#5C6970] truncate">
+                            {isProActive
+                              ? "Mode Langganan Pro Aktif (Fee 0%)"
+                              : "Mode Free (Fee 2%) — Upgrade Pro Rp99rb/bln"}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#5C6970] shrink-0" />
+                    </button>
+
+                    <Link
+                      href={`/${store.slug}`}
+                      target="_blank"
+                      className="w-full bg-[#D9F4EE] rounded-2xl p-3.5 doobi-card-sm flex items-center justify-between gap-3 text-left"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-white border border-[#1D243B] flex items-center justify-center shrink-0">
+                          <ExternalLink className="w-4 h-4 text-[#187A69]" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1D243B]">
+                            Lihat Halaman Pelanggan
+                          </p>
+                          <p className="text-[11px] text-[#136A5B] truncate">
+                            Buka tampilan Link-in-Bio toko kamu
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#136A5B] shrink-0" />
+                    </Link>
+                  </div>
+
+                  {/* Tombol Keluar Akun */}
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full py-3 rounded-2xl bg-[#FEE2E2] text-[#991B1B] text-xs font-bold doobi-btn inline-flex items-center justify-center gap-2 mt-2"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>Keluar dari Akun</span>
+                  </button>
+                </>
+              ) : settingsSection === "link_bio" ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <h1 className="font-display text-lg font-bold text-[#1D243B]">
+                      Link-in-Bio & QR Code
+                    </h1>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsSection("menu")}
+                      className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Kembali</span>
+                    </button>
+                  </div>
+
+                  <div className="bg-white rounded-2xl p-4 doobi-card space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#1D243B]">
+                        Link-in-Bio Toko Kamu
+                      </span>
+                      <Link
+                        href={`/${store.slug}`}
+                        target="_blank"
+                        className="text-[11px] font-bold text-[#187A69] inline-flex items-center gap-1 hover:underline"
+                      >
+                        <span>Buka</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </Link>
+                    </div>
+                    <div className="bg-[#F8FCFA] rounded-xl px-3 py-2 border border-[#1D243B] text-xs font-semibold text-[#1D243B] truncate">
+                      {storeShareUrl}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCopyLink}
+                        className="py-2 px-3 rounded-full bg-white text-[#1D243B] text-xs font-bold doobi-btn inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Salin Link</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleOpenQr}
+                        className="py-2 px-3 rounded-full bg-[#7CE0CE] text-[#1D243B] text-xs font-bold doobi-btn inline-flex items-center justify-center gap-1.5"
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                        <span>QR Code</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : settingsSection === "toko" ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <h1 className="font-display text-lg font-bold text-[#1D243B]">
+                      Identitas & Profil Toko
+                    </h1>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsSection("menu")}
+                      className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Kembali</span>
+                    </button>
+                  </div>
+
+                  <form
+                    onSubmit={handleSaveStoreConfig}
+                    className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2.5 text-xs"
+                  >
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-[#5C6970]">
+                        Nama Laundry
+                      </label>
+                      <input
+                        type="text"
+                        value={store.name}
+                        onChange={(e) =>
+                          setStore({ ...store, name: e.target.value })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-semibold focus:outline-none focus:border-[#1D243B]"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-[#5C6970]">
+                        Slug Link Unik ({origin}/...)
+                      </label>
+                      <input
+                        type="text"
+                        value={store.slug}
+                        onChange={(e) =>
+                          setStore({ ...store, slug: e.target.value })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-semibold focus:outline-none focus:border-[#1D243B]"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-[#5C6970]">
+                        Akun Google Owner
+                      </label>
+                      <p className="font-semibold text-[#187A69]">
+                        {ownerEmail ?? store.owner_email}
+                      </p>
+                    </div>
+                    <button
+                      type="submit"
+                      className="w-full py-2.5 rounded-full bg-[#FFF3B0] text-[#1D243B] font-bold doobi-btn"
+                    >
+                      Simpan Identitas Toko
+                    </button>
+                  </form>
+                </>
+              ) : settingsSection === "ongkir" ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <h1 className="font-display text-lg font-bold text-[#1D243B]">
+                      Ongkir & Google Maps
+                    </h1>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsSection("menu")}
+                      className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Kembali</span>
+                    </button>
+                  </div>
+
+                  <form
+                    onSubmit={handleSaveStoreConfig}
+                    className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2.5 text-xs"
+                  >
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-[#5C6970]">
+                        Link Google Maps Toko (untuk Antar Sendiri)
+                      </label>
+                      <input
+                        type="url"
+                        placeholder="https://maps.google.com/..."
+                        value={store.maps_url ?? ""}
+                        onChange={(e) =>
+                          setStore({ ...store, maps_url: e.target.value })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-semibold focus:outline-none focus:border-[#1D243B]"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <label className="text-[11px] text-[#5C6970]">
+                          Ongkos Antar-Jemput
+                        </label>
+                        <IdrInput
+                          value={store.delivery_fee ?? 0}
+                          onValueChange={(raw) =>
+                            setStore({
+                              ...store,
+                              delivery_fee: Number(raw) || 0,
+                            })
+                          }
+                          className="rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus-within:border-[#1D243B]"
+                          inputClassName="text-xs font-bold py-2 pr-3"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] text-[#5C6970]">
+                          Gratis Ongkir Min.
+                        </label>
+                        <IdrInput
+                          value={store.free_delivery_min ?? 0}
+                          onValueChange={(raw) =>
+                            setStore({
+                              ...store,
+                              free_delivery_min: Number(raw) || 0,
+                            })
+                          }
+                          className="rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus-within:border-[#1D243B]"
+                          inputClassName="text-xs font-bold py-2 pr-3"
+                        />
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      className="w-full py-2.5 rounded-full bg-[#FFF3B0] text-[#1D243B] font-bold doobi-btn"
+                    >
+                      Simpan Ongkir & Lokasi
+                    </button>
+                  </form>
+                </>
+              ) : settingsSection === "rekening" ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h1 className="font-display text-lg font-bold text-[#1D243B]">
+                        Rekening Pencairan
+                      </h1>
+                      <p className="text-[11px] text-[#5C6970]">
+                        Simpan rekening bank atau e-wallet untuk tarik saldo.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsSection("menu")}
+                      className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1 shrink-0"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Kembali</span>
+                    </button>
+                  </div>
+
+                  <form
+                    onSubmit={handleSaveStoreConfig}
+                    className="bg-white rounded-2xl p-4 doobi-card-sm space-y-3 text-xs"
+                  >
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-[#5C6970]">
+                        Pilih Bank / e-Wallet
+                      </label>
+                      <select
+                        value={store.payout_bank ?? ""}
+                        onChange={(e) =>
+                          setStore({ ...store, payout_bank: e.target.value })
+                        }
+                        required
+                        className="w-full px-3 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-semibold focus:outline-none focus:border-[#1D243B]"
+                      >
+                        <option value="">-- Pilih Bank / e-Wallet --</option>
+                        {INDONESIAN_BANKS.map((bank) => (
+                          <option key={bank} value={bank}>
+                            {bank}
+                          </option>
+                        ))}
+                        {store.payout_bank &&
+                          !(INDONESIAN_BANKS as readonly string[]).includes(
+                            store.payout_bank
+                          ) && (
+                            <option value={store.payout_bank}>
+                              {store.payout_bank}
+                            </option>
+                          )}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-[#5C6970]">
+                        Nomor Rekening / No. HP e-Wallet
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="cth: 1234567890"
+                        value={store.payout_account_number ?? ""}
+                        onChange={(e) =>
+                          setStore({
+                            ...store,
+                            payout_account_number: e.target.value,
+                          })
+                        }
+                        required
+                        className="w-full px-3 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-semibold focus:outline-none focus:border-[#1D243B]"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-[#5C6970]">
+                        Atas Nama Pemilik Rekening
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Sesuai buku tabungan / akun e-wallet"
+                        value={store.payout_account_name ?? ""}
+                        onChange={(e) =>
+                          setStore({
+                            ...store,
+                            payout_account_name: e.target.value,
+                          })
+                        }
+                        required
+                        className="w-full px-3 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-semibold focus:outline-none focus:border-[#1D243B]"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full py-2.5 rounded-full bg-[#FFF3B0] text-[#1D243B] font-bold doobi-btn"
+                    >
+                      Simpan Rekening Pencairan
+                    </button>
+                  </form>
+                </>
+              ) : settingsSection === "paket" ? (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h1 className="font-display text-lg font-bold text-[#1D243B]">
+                        Paket Langganan
+                      </h1>
+                      <p className="text-[11px] text-[#5C6970]">
+                        Kelola paket aktif & upgrade ke Mode Pro.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsSection("menu")}
+                      className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1 shrink-0"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Kembali</span>
+                    </button>
+                  </div>
+
+                  {/* Paket Aktif Saat Ini */}
+                  <div className="bg-[#FFF3B0] rounded-2xl p-4 doobi-card space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-bold text-[#5A5330]">
+                          Paket Aktif Saat Ini
+                        </p>
+                        <p className="font-display text-lg font-bold text-[#1D243B]">
+                          {isProActive ? "Mode Langganan Pro" : "Mode Free"}
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-white border border-[#1D243B] text-[11px] font-bold shrink-0">
+                        {isProActive ? "Fee Withdraw 0%" : "Fee Withdraw 2%"}
+                      </span>
+                    </div>
+                    {isProActive && store.plan_expires_at && (
+                      <p className="text-[11px] font-semibold text-[#5A5330]">
+                        Aktif hingga:{" "}
+                        {new Date(store.plan_expires_at).toLocaleDateString(
+                          "id-ID",
+                          { day: "numeric", month: "long", year: "numeric" }
+                        )}
+                      </p>
+                    )}
+                    {!isProActive && (
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => startSaasQris("subscription")}
+                          className="w-full py-2.5 rounded-full bg-[#187A69] text-white text-xs font-bold doobi-btn"
+                        >
+                          Upgrade eCuci Pro Rp99k/bln (QRIS)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            payingWithBalance ||
+                            store.escrow_balance < SAAS_CONFIG.PRO_PRICE
+                          }
+                          onClick={() =>
+                            setBalanceConfirmModal({
+                              intentType: "subscription",
+                              amount: SAAS_CONFIG.PRO_PRICE,
+                            })
+                          }
+                          className="w-full py-2.5 rounded-full bg-white text-[#1D243B] text-xs font-bold doobi-btn disabled:opacity-50"
+                        >
+                          {payingWithBalance
+                            ? "Memproses..."
+                            : `Potong Saldo (${formatRupiah(
+                                store.escrow_balance
+                              )})`}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Perbandingan Benefit */}
+                  <div className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2.5 text-xs">
+                    <p className="font-bold text-[#1D243B]">
+                      Keuntungan Paket Pro (Rp99.000 / bulan)
+                    </p>
+                    <ul className="space-y-1.5 text-[11px] text-[#5C6970]">
+                      <li className="flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-[#187A69] shrink-0" />
+                        <span>
+                          <strong className="text-[#1D243B]">
+                            Bebas Biaya Penarikan (0% Fee)
+                          </strong>{" "}
+                          untuk setiap pencairan saldo.
+                        </span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-[#187A69] shrink-0" />
+                        <span>
+                          <strong className="text-[#1D243B]">
+                            Bonus 1.000 Token Poin
+                          </strong>{" "}
+                          otomatis masuk untuk transaksi kasir manual.
+                        </span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-[#187A69] shrink-0" />
+                        <span>
+                          <strong className="text-[#1D243B]">
+                            Badge Pro 99k
+                          </strong>{" "}
+                          dan dukungan prioritas tim eCuci.
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+                </>
+              ) : (
+                (() => {
+                  const now = new Date();
+                  const startOfToday = new Date(
+                    now.getFullYear(),
+                    now.getMonth(),
+                    now.getDate()
+                  ).getTime();
+                  const endOfToday = startOfToday + 86400000 - 1;
+                  const startOf7d = startOfToday - 6 * 86400000;
+                  const startOfMonth = new Date(
+                    now.getFullYear(),
+                    now.getMonth(),
+                    1
+                  ).getTime();
+
+                  const customStart = reportStartDate
+                    ? new Date(`${reportStartDate}T00:00:00`).getTime()
+                    : 0;
+                  const customEnd = reportEndDate
+                    ? new Date(`${reportEndDate}T23:59:59`).getTime()
+                    : Number.MAX_SAFE_INTEGER;
+
+                  const inPeriod = (iso: string) => {
+                    if (reportPeriod === "all") return true;
+                    const t = new Date(iso).getTime();
+                    if (reportPeriod === "today") return t >= startOfToday;
+                    if (reportPeriod === "7d") return t >= startOf7d;
+                    if (reportPeriod === "custom") {
+                      return t >= customStart && t <= customEnd;
+                    }
+                    return t >= startOfMonth;
+                  };
+
+                  // Pembanding periode sebelumnya untuk Growth Indicator
+                  const prevRange: [number, number] | null = (() => {
+                    if (reportPeriod === "today") {
+                      return [startOfToday - 86400000, startOfToday - 1];
+                    }
+                    if (reportPeriod === "7d") {
+                      return [startOf7d - 7 * 86400000, startOf7d - 1];
+                    }
+                    if (reportPeriod === "month") {
+                      const prevStart = new Date(
+                        now.getFullYear(),
+                        now.getMonth() - 1,
+                        1
+                      ).getTime();
+                      return [prevStart, startOfMonth - 1];
+                    }
+                    if (
+                      reportPeriod === "custom" &&
+                      reportStartDate &&
+                      reportEndDate &&
+                      customEnd >= customStart
+                    ) {
+                      const span = customEnd - customStart + 1;
+                      return [customStart - span, customStart - 1];
+                    }
+                    return null;
+                  })();
+
+                  const inPrevPeriod = (iso: string) => {
+                    if (!prevRange) return false;
+                    const t = new Date(iso).getTime();
+                    return t >= prevRange[0] && t <= prevRange[1];
+                  };
+
+                  const periodOrders = orders.filter(
+                    (o) => o.status !== "cancelled" && inPeriod(o.created_at)
+                  );
+                  const prevOrders = orders.filter(
+                    (o) =>
+                      o.status !== "cancelled" && inPrevPeriod(o.created_at)
+                  );
+                  const cancelledCount = orders.filter(
+                    (o) => o.status === "cancelled" && inPeriod(o.created_at)
+                  ).length;
+                  const periodExpenses = expenses.filter((e) =>
+                    inPeriod(e.created_at)
+                  );
+                  const periodWithdrawals = withdrawals.filter(
+                    (w) => w.status === "completed" && inPeriod(w.created_at)
+                  );
+
+                  const grossRevenue = periodOrders.reduce(
+                    (s, o) => s + o.total_price,
+                    0
+                  );
+                  const prevRevenue = prevOrders.reduce(
+                    (s, o) => s + o.total_price,
+                    0
+                  );
+                  const revenueGrowthPct =
+                    prevRange && prevRevenue > 0
+                      ? Math.round(
+                          ((grossRevenue - prevRevenue) / prevRevenue) * 100
+                        )
+                      : null;
+
+                  const collectedCash = periodOrders.reduce((s, o) => {
+                    if (o.payment_status === "paid") return s + o.total_price;
+                    return s + Math.min(o.total_price, o.paid_amount ?? 0);
+                  }, 0);
+                  const receivables = Math.max(0, grossRevenue - collectedCash);
+                  const totalExpense = periodExpenses.reduce(
+                    (s, e) => s + e.amount,
+                    0
+                  );
+                  const netProfit = collectedCash - totalExpense;
+                  const profitMarginPct =
+                    collectedCash > 0
+                      ? Math.round((netProfit / collectedCash) * 100)
+                      : 0;
+                  const avgOrderValue =
+                    periodOrders.length > 0
+                      ? Math.round(grossRevenue / periodOrders.length)
+                      : 0;
+                  const withdrawnNet = periodWithdrawals.reduce(
+                    (s, w) => s + w.net_amount,
+                    0
+                  );
+
+                  const cashOrders = periodOrders.filter(
+                    (o) => o.payment_method === "cash"
+                  );
+                  const qrisOrders = periodOrders.filter(
+                    (o) => o.payment_method === "qris_escrow"
+                  );
+                  const cashTotal = cashOrders.reduce(
+                    (s, o) =>
+                      s +
+                      (o.payment_status === "paid"
+                        ? o.total_price
+                        : Math.min(o.total_price, o.paid_amount ?? 0)),
+                    0
+                  );
+                  const qrisTotal = qrisOrders.reduce(
+                    (s, o) =>
+                      s + (o.payment_status === "paid" ? o.total_price : 0),
+                    0
+                  );
+
+                  const onlineCount = periodOrders.filter(
+                    (o) => o.order_source === "online"
+                  ).length;
+                  const manualCount = periodOrders.filter(
+                    (o) => o.order_source === "manual"
+                  ).length;
+                  const pickupCount = periodOrders.filter(
+                    (o) => o.pickup_type === "pickup_delivery"
+                  ).length;
+                  const dropOffCount = periodOrders.filter(
+                    (o) => o.pickup_type === "drop_off"
+                  ).length;
+                  const activeProcessingCount = periodOrders.filter(
+                    (o) => o.status !== "completed"
+                  ).length;
+
+                  const totalKg = periodOrders
+                    .filter((o) => o.unit === "kg")
+                    .reduce((s, o) => s + Number(o.quantity || 0), 0);
+                  const totalItemPaket = periodOrders
+                    .filter((o) => o.unit !== "kg")
+                    .reduce((s, o) => s + Number(o.quantity || 0), 0);
+
+                  // Daftar Piutang (Belum Lunas / DP)
+                  const unpaidOrders = periodOrders
+                    .map((o) => {
+                      const paid =
+                        o.payment_status === "paid"
+                          ? o.total_price
+                          : Math.min(o.total_price, o.paid_amount ?? 0);
+                      const remaining = Math.max(0, o.total_price - paid);
+                      return { order: o, remaining };
+                    })
+                    .filter((x) => x.remaining > 0);
+
+                  // Data Grafik Batang Tren Harian (7 hari terakhir dalam konteks periode)
+                  const chartEndMs =
+                    reportPeriod === "custom" && reportEndDate
+                      ? Math.min(endOfToday, customEnd)
+                      : endOfToday;
+                  const chartDays = Array.from({ length: 7 }, (_, i) => {
+                    const dayStart =
+                      new Date(
+                        new Date(chartEndMs).getFullYear(),
+                        new Date(chartEndMs).getMonth(),
+                        new Date(chartEndMs).getDate()
+                      ).getTime() -
+                      (6 - i) * 86400000;
+                    const dayEnd = dayStart + 86400000 - 1;
+                    const dayOrders = orders.filter((o) => {
+                      if (o.status === "cancelled") return false;
+                      const t = new Date(o.created_at).getTime();
+                      return t >= dayStart && t <= dayEnd;
+                    });
+                    const income = dayOrders.reduce((s, o) => {
+                      if (o.payment_status === "paid") return s + o.total_price;
+                      return s + Math.min(o.total_price, o.paid_amount ?? 0);
+                    }, 0);
+                    const expense = expenses
+                      .filter((e) => {
+                        const t = new Date(e.created_at).getTime();
+                        return t >= dayStart && t <= dayEnd;
+                      })
+                      .reduce((s, e) => s + e.amount, 0);
+                    const d = new Date(dayStart);
+                    return {
+                      label: d.toLocaleDateString("id-ID", { weekday: "short" }),
+                      dateLabel: d.toLocaleDateString("id-ID", {
+                        day: "numeric",
+                        month: "short",
+                      }),
+                      income,
+                      expense,
+                    };
+                  });
+                  const maxChartVal = Math.max(
+                    1,
+                    ...chartDays.flatMap((d) => [d.income, d.expense])
+                  );
+
+                  // Proporsi Metode Pembayaran
+                  const totalPayMix = cashTotal + qrisTotal + receivables;
+                  const cashPct =
+                    totalPayMix > 0
+                      ? Math.round((cashTotal / totalPayMix) * 100)
+                      : 0;
+                  const qrisPct =
+                    totalPayMix > 0
+                      ? Math.round((qrisTotal / totalPayMix) * 100)
+                      : 0;
+                  const debtPct = Math.max(0, 100 - cashPct - qrisPct);
+
+                  const svcMap = new Map<
+                    string,
+                    { count: number; total: number }
+                  >();
+                  for (const o of periodOrders) {
+                    const prev = svcMap.get(o.service_name) ?? {
+                      count: 0,
+                      total: 0,
+                    };
+                    svcMap.set(o.service_name, {
+                      count: prev.count + 1,
+                      total: prev.total + o.total_price,
+                    });
+                  }
+                  const topServices = Array.from(svcMap.entries())
+                    .sort((a, b) => b[1].total - a[1].total)
+                    .slice(0, 5);
+
+                  const periodLabel =
+                    reportPeriod === "today"
+                      ? "Hari Ini"
+                      : reportPeriod === "7d"
+                      ? "7 Hari Terakhir"
+                      : reportPeriod === "month"
+                      ? "Bulan Ini"
+                      : reportPeriod === "custom"
+                      ? `${reportStartDate || "..."} s/d ${
+                          reportEndDate || "..."
+                        }`
+                      : "Semua Waktu";
+
+                  const handleCopyReport = async () => {
+                    const text = [
+                      `📊 *LAPORAN KEUANGAN — ${store.name.toUpperCase()}*`,
+                      `Periode: ${periodLabel}`,
+                      `--------------------------------`,
+                      `• Total Pesanan: ${periodOrders.length} order${
+                        cancelledCount > 0 ? ` (${cancelledCount} batal)` : ""
+                      }`,
+                      `• Omzet Kotor: ${formatRupiah(grossRevenue)}`,
+                      `• Kas Masuk (Lunas + DP): ${formatRupiah(collectedCash)}`,
+                      `• Piutang (Belum Lunas): ${formatRupiah(receivables)}`,
+                      `• Pengeluaran: ${formatRupiah(totalExpense)}`,
+                      `• *Laba Bersih Estimasi: ${formatRupiah(
+                        netProfit
+                      )}* (Margin ${profitMarginPct}%)`,
+                      `--------------------------------`,
+                      `Metode Bayar: Tunai ${formatRupiah(
+                        cashTotal
+                      )} | QRIS ${formatRupiah(qrisTotal)}`,
+                      `Dicairkan ke Rekening: ${formatRupiah(withdrawnNet)}`,
+                    ].join("\n");
+                    try {
+                      await navigator.clipboard.writeText(text);
+                      showToast("Rekapan laporan disalin!");
+                    } catch {
+                      showToast("Gagal menyalin laporan.");
+                    }
+                  };
+
+                  const handleDownloadCsv = () => {
+                    const rows = [
+                      ["Ringkasan Laporan Keuangan", store.name],
+                      ["Periode", periodLabel],
+                      ["Total Pesanan Valid", String(periodOrders.length)],
+                      ["Pesanan Dibatalkan", String(cancelledCount)],
+                      ["Omzet Kotor (IDR)", String(grossRevenue)],
+                      ["Kas Masuk (IDR)", String(collectedCash)],
+                      ["Piutang (IDR)", String(receivables)],
+                      ["Pengeluaran (IDR)", String(totalExpense)],
+                      ["Laba Bersih (IDR)", String(netProfit)],
+                      ["Margin Keuntungan (%)", String(profitMarginPct)],
+                      ["Rata-Rata Order (IDR)", String(avgOrderValue)],
+                      ["Pemasukan Tunai (IDR)", String(cashTotal)],
+                      ["Pemasukan QRIS (IDR)", String(qrisTotal)],
+                      ["Dana Dicairkan (IDR)", String(withdrawnNet)],
+                      [],
+                      ["Rekap Layanan", "Jumlah Order", "Total Omzet (IDR)"],
+                      ...topServices.map(([name, info]) => [
+                        name,
+                        String(info.count),
+                        String(info.total),
+                      ]),
+                      [],
+                      ["Daftar Pengeluaran", "Tanggal", "Nominal (IDR)"],
+                      ...periodExpenses.map((e) => [
+                        e.title,
+                        new Date(e.created_at).toLocaleDateString("id-ID"),
+                        String(e.amount),
+                      ]),
+                    ];
+                    const csv = rows
+                      .map((r) =>
+                        r
+                          .map(
+                            (cell) =>
+                              `"${String(cell).replace(/"/g, '""')}"`
+                          )
+                          .join(",")
+                      )
+                      .join("\n");
+                    const blob = new Blob([csv], {
+                      type: "text/csv;charset=utf-8;",
+                    });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `laporan-keuangan-${store.slug}-${reportPeriod}.csv`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  };
+
+                  const handlePrintPdf = () => {
+                    const win = window.open("", "_blank", "width=800,height=900");
+                    if (!win) {
+                      showToast("Izinkan pop-up browser untuk mencetak PDF.");
+                      return;
+                    }
+                    const svcRows = topServices
+                      .map(
+                        ([name, info], i) =>
+                          `<tr><td>${i + 1}. ${name}</td><td>${
+                            info.count
+                          }x</td><td style="text-align:right">${formatRupiah(
+                            info.total
+                          )}</td></tr>`
+                      )
+                      .join("");
+                    const expRows = periodExpenses
+                      .map(
+                        (e) =>
+                          `<tr><td>${e.title}</td><td>${new Date(
+                            e.created_at
+                          ).toLocaleDateString(
+                            "id-ID"
+                          )}</td><td style="text-align:right">-${formatRupiah(
+                            e.amount
+                          )}</td></tr>`
+                      )
+                      .join("");
+                    win.document.write(`<!doctype html><html><head><title>Laporan Keuangan - ${
+                      store.name
+                    }</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#1D243B;font-size:12px}h1{margin:0;font-size:20px}p.sub{margin:4px 0 16px;color:#5C6970}table{width:100%;border-collapse:collapse;margin-bottom:16px}th,td{border:1px solid #CFE0D9;padding:8px;text-align:left}th{background:#F0FAF7}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}.box{border:1px solid #1D243B;border-radius:10px;padding:12px}</style></head><body><h1>LAPORAN KEUANGAN — ${store.name.toUpperCase()}</h1><p class="sub">Periode: ${periodLabel} • Dicetak pada ${new Date().toLocaleString(
+                      "id-ID"
+                    )}</p><div class="grid"><div class="box"><strong>Omzet Kotor:</strong> ${formatRupiah(
+                      grossRevenue
+                    )}<br/><strong>Kas Masuk (Lunas + DP):</strong> ${formatRupiah(
+                      collectedCash
+                    )}<br/><strong>Piutang Belum Lunas:</strong> ${formatRupiah(
+                      receivables
+                    )}</div><div class="box"><strong>Total Pengeluaran:</strong> ${formatRupiah(
+                      totalExpense
+                    )}<br/><strong>Laba Bersih:</strong> ${formatRupiah(
+                      netProfit
+                    )} (${profitMarginPct}%)<br/><strong>Dana Dicairkan:</strong> ${formatRupiah(
+                      withdrawnNet
+                    )}</div></div><h3>Rekap Layanan Terlaris</h3><table><thead><tr><th>Layanan</th><th>Transaksi</th><th style="text-align:right">Omzet</th></tr></thead><tbody>${
+                      svcRows || "<tr><td colspan='3'>Belum ada data</td></tr>"
+                    }</tbody></table><h3>Rincian Pengeluaran</h3><table><thead><tr><th>Keperluan</th><th>Tanggal</th><th style="text-align:right">Nominal</th></tr></thead><tbody>${
+                      expRows ||
+                      "<tr><td colspan='3'>Belum ada pengeluaran</td></tr>"
+                    }</tbody></table><script>window.onload=function(){window.print();}</script></body></html>`);
+                    win.document.close();
+                  };
+
+                  return (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <h1 className="font-display text-lg font-bold text-[#1D243B]">
+                            Laporan Keuangan
+                          </h1>
+                          <p className="text-[11px] text-[#5C6970]">
+                            Rekapan performa kas &amp; laba {store.name}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSettingsSection("menu")}
+                          className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1 shrink-0"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>Kembali</span>
+                        </button>
+                      </div>
+
+                      {/* Filter Periode + Custom Range */}
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-5 gap-1">
+                          {(
+                            [
+                              { id: "today", label: "Hari Ini" },
+                              { id: "7d", label: "7 Hari" },
+                              { id: "month", label: "Bulan" },
+                              { id: "all", label: "Semua" },
+                              { id: "custom", label: "Tanggal" },
+                            ] as const
+                          ).map((p) => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => setReportPeriod(p.id)}
+                              className={`py-1.5 rounded-full text-[10px] font-bold border transition-all ${
+                                reportPeriod === p.id
+                                  ? "bg-[#FFF3B0] border-[#1D243B] text-[#1D243B]"
+                                  : "bg-white border-[#DFECE7] text-[#5C6970]"
+                              }`}
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {reportPeriod === "custom" && (
+                          <div className="grid grid-cols-2 gap-2 bg-white rounded-2xl p-2.5 border border-[#CFE0D9]">
+                            <div>
+                              <label className="text-[10px] font-semibold text-[#5C6970] block mb-0.5">
+                                Dari Tanggal
+                              </label>
+                              <input
+                                type="date"
+                                value={reportStartDate}
+                                onChange={(e) =>
+                                  setReportStartDate(e.target.value)
+                                }
+                                className="w-full px-2 py-1 rounded-lg bg-[#F8FCFA] border border-[#CFE0D9] text-[11px] font-semibold"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-semibold text-[#5C6970] block mb-0.5">
+                                Sampai Tanggal
+                              </label>
+                              <input
+                                type="date"
+                                value={reportEndDate}
+                                onChange={(e) =>
+                                  setReportEndDate(e.target.value)
+                                }
+                                className="w-full px-2 py-1 rounded-lg bg-[#F8FCFA] border border-[#CFE0D9] text-[11px] font-semibold"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Kartu Utama Laba Bersih + Margin + Growth */}
+                      <div className="bg-[#187A69] text-white rounded-3xl p-4 doobi-card space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-[#D9F4EE]">
+                            Laba Bersih ({periodLabel})
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {revenueGrowthPct !== null && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  revenueGrowthPct >= 0
+                                    ? "bg-[#C8F3D8] text-[#166534]"
+                                    : "bg-[#FEE2E2] text-[#991B1B]"
+                                }`}
+                              >
+                                {revenueGrowthPct >= 0 ? "▲" : "▼"}{" "}
+                                {Math.abs(revenueGrowthPct)}%
+                              </span>
+                            )}
+                            <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-bold">
+                              Margin {profitMarginPct}%
+                            </span>
+                          </div>
+                        </div>
+                        <p className="font-display text-2xl font-bold">
+                          {formatRupiah(netProfit)}
+                        </p>
+                        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/15 text-xs">
+                          <div>
+                            <p className="text-[10px] text-[#D9F4EE]">
+                              Kas Masuk (Lunas + DP)
+                            </p>
+                            <p className="font-bold">
+                              {formatRupiah(collectedCash)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-[#D9F4EE]">
+                              Total Pengeluaran
+                            </p>
+                            <p className="font-bold text-[#FDE68A]">
+                              -{formatRupiah(totalExpense)}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Ringkasan 4 Metrik */}
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="bg-white rounded-2xl p-3.5 doobi-card-sm space-y-0.5">
+                          <p className="text-[10px] font-semibold text-[#5C6970]">
+                            Omzet Kotor
+                          </p>
+                          <p className="font-display text-sm font-bold text-[#1D243B]">
+                            {formatRupiah(grossRevenue)}
+                          </p>
+                          <p className="text-[10px] text-[#187A69]">
+                            {periodOrders.length} order • AOV{" "}
+                            {formatRupiah(avgOrderValue)}
+                          </p>
+                        </div>
+                        <div className="bg-white rounded-2xl p-3.5 doobi-card-sm space-y-0.5">
+                          <p className="text-[10px] font-semibold text-[#5C6970]">
+                            Piutang Belum Lunas
+                          </p>
+                          <p className="font-display text-sm font-bold text-[#B45309]">
+                            {formatRupiah(receivables)}
+                          </p>
+                          <p className="text-[10px] text-[#5C6970]">
+                            {unpaidOrders.length} tagihan • {cancelledCount}{" "}
+                            batal
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Grafik Batang Tren 7 Hari (Kas Masuk vs Pengeluaran) */}
+                      <div className="bg-white rounded-2xl p-4 doobi-card-sm space-y-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-bold text-[#1D243B]">
+                            Grafik Kas Masuk vs Pengeluaran
+                          </p>
+                          <div className="flex items-center gap-2 text-[10px] font-semibold">
+                            <span className="inline-flex items-center gap-1 text-[#187A69]">
+                              <span className="w-2 h-2 rounded-sm bg-[#187A69]" />
+                              Masuk
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[#B45309]">
+                              <span className="w-2 h-2 rounded-sm bg-[#F59E0B]" />
+                              Keluar
+                            </span>
+                          </div>
+                        </div>
+
+                        {activeChartDay !== null && chartDays[activeChartDay] && (
+                          <div className="bg-[#F8FCFA] rounded-xl px-3 py-1.5 border border-[#CFE0D9] flex items-center justify-between text-[11px]">
+                            <span className="font-bold text-[#1D243B]">
+                              {chartDays[activeChartDay].dateLabel}
+                            </span>
+                            <span>
+                              Masuk:{" "}
+                              <strong className="text-[#187A69]">
+                                {formatRupiah(chartDays[activeChartDay].income)}
+                              </strong>{" "}
+                              • Keluar:{" "}
+                              <strong className="text-[#B45309]">
+                                {formatRupiah(chartDays[activeChartDay].expense)}
+                              </strong>
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-7 gap-1.5 items-end h-28 pt-2 border-b border-[#EFF5F2]">
+                          {chartDays.map((day, idx) => {
+                            const incH = Math.max(
+                              day.income > 0 ? 10 : 3,
+                              Math.round((day.income / maxChartVal) * 88)
+                            );
+                            const expH = Math.max(
+                              day.expense > 0 ? 10 : 3,
+                              Math.round((day.expense / maxChartVal) * 88)
+                            );
+                            const selected = activeChartDay === idx;
+                            return (
+                              <button
+                                key={day.dateLabel}
+                                type="button"
+                                onClick={() =>
+                                  setActiveChartDay(selected ? null : idx)
+                                }
+                                className={`flex flex-col items-center gap-1 pb-1 rounded-lg transition-colors ${
+                                  selected ? "bg-[#D9F4EE]/60" : ""
+                                }`}
+                              >
+                                <div className="flex items-end gap-1 h-20">
+                                  <div
+                                    style={{ height: `${incH}%` }}
+                                    className="w-2.5 rounded-t-md bg-[#187A69] border border-[#1D243B]"
+                                  />
+                                  <div
+                                    style={{ height: `${expH}%` }}
+                                    className="w-2.5 rounded-t-md bg-[#F59E0B] border border-[#1D243B]"
+                                  />
+                                </div>
+                                <span className="text-[9px] font-bold text-[#5C6970]">
+                                  {day.label}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[10px] text-[#5C6970]">
+                          Ketuk batang hari untuk melihat detail nominal.
+                        </p>
+                      </div>
+
+                      {/* Grafik Proporsi Metode Pembayaran */}
+                      <div className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2.5 text-xs">
+                        <p className="font-bold text-[#1D243B]">
+                          Proporsi Metode Pembayaran
+                        </p>
+                        <div className="h-3.5 w-full rounded-full overflow-hidden border border-[#1D243B] flex bg-[#F8FCFA]">
+                          {cashPct > 0 && (
+                            <div
+                              style={{ width: `${cashPct}%` }}
+                              className="bg-[#7CE0CE] h-full"
+                            />
+                          )}
+                          {qrisPct > 0 && (
+                            <div
+                              style={{ width: `${qrisPct}%` }}
+                              className="bg-[#187A69] h-full"
+                            />
+                          )}
+                          {debtPct > 0 && totalPayMix > 0 && (
+                            <div
+                              style={{ width: `${debtPct}%` }}
+                              className="bg-[#FDE68A] h-full"
+                            />
+                          )}
+                        </div>
+                        <div className="space-y-1.5 pt-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[#5C6970] inline-flex items-center gap-1.5">
+                              <span className="w-2.5 h-2.5 rounded-full bg-[#7CE0CE] border border-[#1D243B]" />
+                              Tunai / Kasir ({cashOrders.length} order •{" "}
+                              {cashPct}%)
+                            </span>
+                            <span className="font-bold text-[#1D243B]">
+                              {formatRupiah(cashTotal)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-[#5C6970] inline-flex items-center gap-1.5">
+                              <span className="w-2.5 h-2.5 rounded-full bg-[#187A69] border border-[#1D243B]" />
+                              QRIS ({qrisOrders.length} order • {qrisPct}%)
+                            </span>
+                            <span className="font-bold text-[#187A69]">
+                              {formatRupiah(qrisTotal)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-[#5C6970] inline-flex items-center gap-1.5">
+                              <span className="w-2.5 h-2.5 rounded-full bg-[#FDE68A] border border-[#1D243B]" />
+                              Piutang ({unpaidOrders.length} order •{" "}
+                              {totalPayMix > 0 ? debtPct : 0}%)
+                            </span>
+                            <span className="font-bold text-[#B45309]">
+                              {formatRupiah(receivables)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between pt-1.5 border-t border-[#EFF5F2]">
+                            <span className="text-[#5C6970]">
+                              Dana Dicairkan ke Rekening
+                            </span>
+                            <span className="font-bold text-[#1D243B]">
+                              {formatRupiah(withdrawnNet)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Statistik Sumber Order & Operasional */}
+                      <div className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2.5 text-xs">
+                        <p className="font-bold text-[#1D243B]">
+                          Statistik Operasional &amp; Sumber Order
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="bg-[#F8FCFA] rounded-xl p-2.5 border border-[#EFF5F2]">
+                            <p className="text-[10px] text-[#5C6970]">
+                              Sumber Order
+                            </p>
+                            <p className="font-bold text-[#1D243B] mt-0.5">
+                              {onlineCount} Online • {manualCount} Kasir
+                            </p>
+                          </div>
+                          <div className="bg-[#F8FCFA] rounded-xl p-2.5 border border-[#EFF5F2]">
+                            <p className="text-[10px] text-[#5C6970]">
+                              Pengambilan
+                            </p>
+                            <p className="font-bold text-[#1D243B] mt-0.5">
+                              {pickupCount} Antar • {dropOffCount} Toko
+                            </p>
+                          </div>
+                          <div className="bg-[#F8FCFA] rounded-xl p-2.5 border border-[#EFF5F2]">
+                            <p className="text-[10px] text-[#5C6970]">
+                              Volume Cucian
+                            </p>
+                            <p className="font-bold text-[#187A69] mt-0.5">
+                              {Math.round(totalKg * 100) / 100} kg •{" "}
+                              {totalItemPaket} item
+                            </p>
+                          </div>
+                          <div className="bg-[#F8FCFA] rounded-xl p-2.5 border border-[#EFF5F2]">
+                            <p className="text-[10px] text-[#5C6970]">
+                              Masih Diproses
+                            </p>
+                            <p className="font-bold text-[#B45309] mt-0.5">
+                              {activeProcessingCount} order aktif
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Daftar Rincian Piutang (Belum Lunas / DP) */}
+                      {unpaidOrders.length > 0 && (
+                        <div className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2.5 text-xs">
+                          <div className="flex items-center justify-between">
+                            <p className="font-bold text-[#1D243B]">
+                              Rincian Piutang ({unpaidOrders.length})
+                            </p>
+                            <span className="text-[11px] font-bold text-[#B45309]">
+                              {formatRupiah(receivables)}
+                            </span>
+                          </div>
+                          <div className="space-y-2">
+                            {unpaidOrders.slice(0, 6).map(({ order, remaining }) => {
+                              const wa = buildWaLink(order);
+                              return (
+                                <div
+                                  key={order.id}
+                                  className="flex items-center justify-between gap-2 py-1.5 border-b border-[#EFF5F2] last:border-none"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="font-bold text-[#1D243B] truncate">
+                                      #{order.order_code} •{" "}
+                                      {order.customer_name}
+                                    </p>
+                                    <p className="text-[10px] text-[#5C6970]">
+                                      Sisa tagihan:{" "}
+                                      <strong className="text-[#B45309]">
+                                        {formatRupiah(remaining)}
+                                      </strong>
+                                    </p>
+                                  </div>
+                                  {wa && (
+                                    <a
+                                      href={wa}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="px-2.5 py-1 rounded-full bg-[#D9F4EE] border border-[#1D243B] text-[10px] font-bold text-[#136A5B] shrink-0"
+                                    >
+                                      Tagih WA
+                                    </a>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Rincian Pengeluaran di Periode Terpilih */}
+                      <div className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2.5 text-xs">
+                        <div className="flex items-center justify-between">
+                          <p className="font-bold text-[#1D243B]">
+                            Rincian Pengeluaran ({periodExpenses.length})
+                          </p>
+                          <span className="font-bold text-[#991B1B]">
+                            -{formatRupiah(totalExpense)}
+                          </span>
+                        </div>
+                        {periodExpenses.length === 0 ? (
+                          <p className="text-[11px] text-[#5C6970]">
+                            Tidak ada pengeluaran pada periode ini.
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {periodExpenses.slice(0, 6).map((exp) => (
+                              <div
+                                key={exp.id}
+                                className="flex items-center justify-between py-1 border-b border-[#EFF5F2] last:border-none"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-[#1D243B] truncate">
+                                    {exp.title}
+                                  </p>
+                                  <p className="text-[10px] text-[#5C6970]">
+                                    {new Date(
+                                      exp.created_at
+                                    ).toLocaleDateString("id-ID", {
+                                      day: "numeric",
+                                      month: "short",
+                                    })}
+                                  </p>
+                                </div>
+                                <span className="font-bold text-[#991B1B] shrink-0">
+                                  -{formatRupiah(exp.amount)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Rekap Layanan Terlaris */}
+                      <div className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2.5 text-xs">
+                        <p className="font-bold text-[#1D243B]">
+                          Rekap Layanan Terlaris
+                        </p>
+                        {topServices.length === 0 ? (
+                          <p className="text-[11px] text-[#5C6970]">
+                            Belum ada transaksi pada periode ini.
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {topServices.map(([name, info], idx) => (
+                              <div
+                                key={name}
+                                className="flex items-center justify-between gap-2 py-1 border-b border-[#EFF5F2] last:border-none"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-[#1D243B] truncate">
+                                    {idx + 1}. {name}
+                                  </p>
+                                  <p className="text-[10px] text-[#5C6970]">
+                                    {info.count} transaksi
+                                  </p>
+                                </div>
+                                <span className="font-bold text-[#187A69] shrink-0">
+                                  {formatRupiah(info.total)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Rekap Upah Karyawan Mingguan (Per Kg & Per Satuan) */}
+                      {(() => {
+                        const rKg = Math.max(0, Number(wageRateKg) || 0);
+                        const rUnit = Math.max(0, Number(wageRateUnit) || 0);
+                        const weekAgo = startOfToday - 6 * 86400000;
+                        const prevWeekStart = weekAgo - 7 * 86400000;
+
+                        const thisWeekOrders = orders.filter((o) => {
+                          if (o.status === "cancelled") return false;
+                          const t = new Date(o.created_at).getTime();
+                          return t >= weekAgo;
+                        });
+                        const prevWeekOrders = orders.filter((o) => {
+                          if (o.status === "cancelled") return false;
+                          const t = new Date(o.created_at).getTime();
+                          return t >= prevWeekStart && t < weekAgo;
+                        });
+
+                        const wkKg = thisWeekOrders
+                          .filter((o) => o.unit === "kg")
+                          .reduce((s, o) => s + Number(o.quantity || 0), 0);
+                        const wkUnit = thisWeekOrders
+                          .filter((o) => o.unit !== "kg")
+                          .reduce((s, o) => s + Number(o.quantity || 0), 0);
+                        const wkWage = Math.round(wkKg * rKg + wkUnit * rUnit);
+
+                        const prevKg = prevWeekOrders
+                          .filter((o) => o.unit === "kg")
+                          .reduce((s, o) => s + Number(o.quantity || 0), 0);
+                        const prevUnit = prevWeekOrders
+                          .filter((o) => o.unit !== "kg")
+                          .reduce((s, o) => s + Number(o.quantity || 0), 0);
+                        const prevWage = Math.round(
+                          prevKg * rKg + prevUnit * rUnit
+                        );
+
+                        return (
+                          <div className="bg-white rounded-2xl p-4 doobi-card-sm space-y-3 text-xs">
+                            <div className="flex items-center justify-between">
+                              <p className="font-bold text-[#1D243B]">
+                                Rekap Upah Karyawan Mingguan
+                              </p>
+                              <span className="px-2 py-0.5 rounded-full bg-[#E9E4FF] border border-[#1D243B] text-[10px] font-bold text-[#3D2C8D]">
+                                7 Hari Terakhir
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="text-[10px] text-[#5C6970] block mb-1">
+                                  Tarif Upah / Kg
+                                </label>
+                                <IdrInput
+                                  value={wageRateKg}
+                                  onValueChange={setWageRateKg}
+                                  placeholder="1.500"
+                                  className="rounded-xl bg-[#F8FCFA] border border-[#CFE0D9]"
+                                  inputClassName="text-xs font-bold py-1.5 pr-2"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] text-[#5C6970] block mb-1">
+                                  Tarif Upah / Satuan
+                                </label>
+                                <IdrInput
+                                  value={wageRateUnit}
+                                  onValueChange={setWageRateUnit}
+                                  placeholder="2.000"
+                                  className="rounded-xl bg-[#F8FCFA] border border-[#CFE0D9]"
+                                  inputClassName="text-xs font-bold py-1.5 pr-2"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="bg-[#F8FCFA] rounded-xl p-3 border border-[#CFE0D9] space-y-1.5">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="text-[#5C6970]">
+                                  Kiloan ({Math.round(wkKg * 100) / 100} kg)
+                                </span>
+                                <span className="font-bold text-[#1D243B]">
+                                  {formatRupiah(Math.round(wkKg * rKg))}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="text-[#5C6970]">
+                                  Satuan / Paket ({wkUnit} pcs)
+                                </span>
+                                <span className="font-bold text-[#1D243B]">
+                                  {formatRupiah(Math.round(wkUnit * rUnit))}
+                                </span>
+                              </div>
+                              <div className="border-t border-dashed border-[#CFE0D9] pt-1.5 flex items-center justify-between">
+                                <span className="font-bold text-[#1D243B]">
+                                  Total Upah Minggu Ini
+                                </span>
+                                <span className="font-display text-sm font-bold text-[#187A69]">
+                                  {formatRupiah(wkWage)}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-[#5C6970]">
+                                Minggu lalu: {formatRupiah(prevWage)} (
+                                {Math.round(prevKg * 100) / 100} kg • {prevUnit}{" "}
+                                pcs)
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {/* Tombol Ekspor: Salin WA, Unduh CSV, Cetak / PDF */}
+                      <div className="grid grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          onClick={handleCopyReport}
+                          className="py-2.5 px-2 rounded-full bg-white text-[#1D243B] text-[11px] font-bold doobi-btn inline-flex items-center justify-center gap-1"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Salin WA</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDownloadCsv}
+                          className="py-2.5 px-2 rounded-full bg-[#FFF3B0] text-[#1D243B] text-[11px] font-bold doobi-btn inline-flex items-center justify-center gap-1"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>CSV</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handlePrintPdf}
+                          className="py-2.5 px-2 rounded-full bg-[#7CE0CE] text-[#1D243B] text-[11px] font-bold doobi-btn inline-flex items-center justify-center gap-1"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>Cetak PDF</span>
+                        </button>
+                      </div>
+                    </>
+                  );
+                })()
+              )}
+
+              <PoweredByKreaWords />
             </section>
           )}
         </main>
 
-        <nav className="shrink-0 w-full bg-white/95 backdrop-blur border-t border-[#DFECE7] px-2 py-2 grid grid-cols-5 gap-1 z-20">
-          {(
-            [
-              { id: "beranda", label: "Beranda", icon: Home },
-              { id: "pesanan", label: "Pesanan", icon: Package },
-              { id: "pelanggan", label: "Pelanggan", icon: Users },
-              { id: "keuangan", label: "Keuangan", icon: Wallet },
-              { id: "pengaturan", label: "Pengaturan", icon: Settings },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors ${
-                  active
-                    ? "text-[#187A69] font-bold bg-[#E9F8F4]"
-                    : "text-[#6B7A75] hover:text-[#1D243B]"
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                <span className="text-[10px] mt-0.5">{tab.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        {/* Floating CTA Tambah Layanan di Kanan Bawah (khusus tab Layanan) */}
+        {activeTab === "layanan" && (
+          <button
+            type="button"
+            onClick={openCreateServiceModal}
+            className="absolute bottom-24 right-5 z-30 px-4 py-3 rounded-full bg-[#187A69] text-white text-xs font-bold doobi-btn inline-flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tambah</span>
+          </button>
+        )}
+
+        {/* Floating Pill Bottom Navigation Bar (3 Tabs Utama, Fixed at bottom) */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 px-6 pb-4 z-20">
+          <nav className="pointer-events-auto w-full bg-white/95 backdrop-blur rounded-full doobi-card px-2 py-1.5 grid grid-cols-3 gap-1">
+            {(
+              [
+                { id: "beranda", label: "Beranda", icon: Home },
+                { id: "pesanan", label: "Pesanan", icon: Package },
+                { id: "pengaturan", label: "Pengaturan", icon: Settings },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    if (tab.id === "pengaturan") setSettingsSection("menu");
+                    setActiveTab(tab.id);
+                  }}
+                  className={`flex flex-col items-center justify-center py-1.5 rounded-full transition-all ${
+                    active
+                      ? "bg-[#D9F4EE] border border-[#1D243B] text-[#1D243B] font-bold"
+                      : "text-[#6B7A75] hover:text-[#1D243B]"
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span className="text-[10px] mt-0.5 leading-none">
+                    {tab.label}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
       </div>
     </div>
   );

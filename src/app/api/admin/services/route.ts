@@ -10,6 +10,8 @@ export async function POST(request: Request) {
 
   const body = await request.json();
   const name = String(body.name ?? "").trim();
+  const estimatedDuration =
+    String(body.estimated_duration ?? "2 Hari").trim() || "2 Hari";
   const price = Math.max(0, Math.round(Number(body.price ?? 0)));
   const unit = ["kg", "item", "paket"].includes(body.unit)
     ? body.unit
@@ -28,12 +30,13 @@ export async function POST(request: Request) {
   const subtitle =
     unit === "kg" ? `Mulai ${formatRupiah(price)}/kg` : `Per ${unit}`;
 
-  const { data, error } = await ctx.admin
+  let { data, error } = await ctx.admin
     .from("services")
     .insert({
       store_id: ctx.store.id,
       name,
       subtitle,
+      estimated_duration: estimatedDuration,
       price,
       unit,
       icon_key: iconKey,
@@ -41,6 +44,25 @@ export async function POST(request: Request) {
     })
     .select("*")
     .single();
+
+  // Fallback jika kolom estimated_duration belum ditambahkan di Supabase
+  if (error && error.message.includes("estimated_duration")) {
+    const retry = await ctx.admin
+      .from("services")
+      .insert({
+        store_id: ctx.store.id,
+        name,
+        subtitle,
+        price,
+        unit,
+        icon_key: iconKey,
+        is_active: true,
+      })
+      .select("*")
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -62,10 +84,23 @@ export async function PATCH(request: Request) {
   }
 
   const updates: Record<string, unknown> = {};
+  if (body.name !== undefined) updates.name = String(body.name).trim();
+  if (body.estimated_duration !== undefined)
+    updates.estimated_duration =
+      String(body.estimated_duration).trim() || "2 Hari";
+  if (body.unit && ["kg", "item", "paket"].includes(body.unit)) {
+    updates.unit = body.unit;
+  }
+  if (
+    body.icon_key &&
+    ["shirt", "washer", "bolt", "scooter"].includes(body.icon_key)
+  ) {
+    updates.icon_key = body.icon_key;
+  }
   if (body.price !== undefined) {
     const price = Math.max(0, Math.round(Number(body.price)));
     updates.price = price;
-    const unit = body.unit ?? "kg";
+    const unit = updates.unit ?? body.unit ?? "kg";
     updates.subtitle =
       unit === "kg" ? `Mulai ${formatRupiah(price)}/kg` : `Per ${unit}`;
   }
@@ -73,13 +108,26 @@ export async function PATCH(request: Request) {
     updates.is_active = Boolean(body.is_active);
   }
 
-  const { data, error } = await ctx.admin
+  let { data, error } = await ctx.admin
     .from("services")
     .update(updates)
     .eq("id", id)
     .eq("store_id", ctx.store.id)
     .select("*")
     .single();
+
+  if (error && error.message.includes("estimated_duration")) {
+    const { estimated_duration: _d, ...safeUpdates } = updates;
+    const retry = await ctx.admin
+      .from("services")
+      .update(safeUpdates)
+      .eq("id", id)
+      .eq("store_id", ctx.store.id)
+      .select("*")
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });

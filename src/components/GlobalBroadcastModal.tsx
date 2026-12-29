@@ -42,13 +42,13 @@ export default function GlobalBroadcastModal() {
   return (
     <div className="fixed inset-0 z-50 bg-[#1D243B]/45 backdrop-blur-[2px] flex items-center justify-center p-4">
       <div className="w-full max-w-[420px] bg-[#F8FCFA] rounded-3xl p-6 doobi-card space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <EcuciLogo size="sm" />
           <button
             type="button"
             onClick={handleClose}
             aria-label="Tutup pengumuman"
-            className="w-8 h-8 rounded-full bg-white border border-[#1D243B] flex items-center justify-center"
+            className="w-8 h-8 shrink-0 rounded-full bg-white border-[1.5px] border-[#1D243B] shadow-[2px_2px_0px_#1D243B] hover:bg-[#FEE2E2] hover:text-[#991B1B] active:translate-y-0.5 transition-all flex items-center justify-center text-[#1D243B]"
           >
             <X className="w-4 h-4" />
           </button>

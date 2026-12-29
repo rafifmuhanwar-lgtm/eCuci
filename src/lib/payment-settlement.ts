@@ -33,10 +33,20 @@ export async function settlePaymentIntent(
   if (!store) return;
 
   if (intent.intent_type === "order" && intent.order_id) {
+    const { data: ord } = await admin
+      .from("orders")
+      .select("total_price, paid_amount")
+      .eq("id", intent.order_id)
+      .maybeSingle();
+
+    const newPaid = (ord?.paid_amount ?? 0) + intent.base_amount;
+    const isFullyPaid = ord ? newPaid >= ord.total_price : true;
+
     await admin
       .from("orders")
       .update({
-        payment_status: "paid",
+        paid_amount: newPaid,
+        payment_status: isFullyPaid ? "paid" : "unpaid",
         payment_method: "qris_escrow",
         updated_at: nowIso,
       })
@@ -58,12 +68,12 @@ export async function settlePaymentIntent(
     }
 
     await notifyMasterTelegram(
-      `💰 <b>QRIS Order Lunas (Escrow)</b>\n• Toko: <b>${store.name}</b>\n• Masuk Escrow: <b>${formatRupiah(intent.base_amount)}</b>`
+      `💰 <b>QRIS Order Lunas</b>\n• Toko: <b>${store.name}</b>\n• Masuk Saldo: <b>${formatRupiah(intent.base_amount)}</b>`
     );
     if (store.telegram_chat_id) {
       await sendTelegramMessage(
         store.telegram_chat_id,
-        `✅ <b>Pembayaran QRIS Diterima!</b>\nSaldo Escrow toko bertambah <b>${formatRupiah(intent.base_amount)}</b>.`
+        `✅ <b>Pembayaran QRIS Diterima!</b>\nSaldo toko bertambah <b>${formatRupiah(intent.base_amount)}</b>.`
       );
     }
   } else if (intent.intent_type === "token_deposit") {

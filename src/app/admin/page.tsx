@@ -19,7 +19,13 @@ async function AdminContent() {
     redirect("/admin/login");
   }
 
-  return <OwnerDashboard ownerEmail={user.email} />;
+  const ownerName =
+    (user.user_metadata?.full_name as string | undefined) ||
+    (user.user_metadata?.name as string | undefined) ||
+    user.email?.split("@")[0] ||
+    null;
+
+  return <OwnerDashboard ownerEmail={user.email} ownerName={ownerName} />;
 }
 
 export default function AdminPage() {

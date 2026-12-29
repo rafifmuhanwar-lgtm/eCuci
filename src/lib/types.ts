@@ -4,10 +4,11 @@ export type OrderStatus =
   | "ironing"
   | "ready"
   | "delivering"
-  | "completed";
+  | "completed"
+  | "cancelled";
 
 export type PaymentStatus = "unpaid" | "paid";
-export type PaymentMethod = "cash" | "qris_escrow";
+export type PaymentMethod = "cash" | "qris_escrow" | "deposit";
 export type PickupType = "pickup_delivery" | "drop_off";
 export type OrderSource = "online" | "manual";
 export type SaaSPlan = "free" | "pro";
@@ -51,6 +52,7 @@ export interface ServiceItem {
   store_id: string;
   name: string;
   subtitle: string;
+  estimated_duration?: string;
   price: number;
   unit: "kg" | "item" | "paket";
   icon_key: "shirt" | "washer" | "bolt" | "scooter";
@@ -64,6 +66,7 @@ export interface CustomerProfile {
   phone: string;
   name: string;
   address: string;
+  deposit_balance?: number;
   notes?: string | null;
 }
 
@@ -80,6 +83,7 @@ export interface LaundryOrder {
   quantity: number;
   unit: string;
   total_price: number;
+  paid_amount?: number;
   pickup_type: PickupType;
   order_source: OrderSource;
   status: OrderStatus;
@@ -144,6 +148,9 @@ export interface PlatformSettings {
   helpdesk_email: string;
   instagram_url: string;
   tiktok_url: string;
+  qris_mode?: "qris1" | "qris2" | "mix";
+  qris_payload_1?: string;
+  qris_payload_2?: string;
 }
 
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
@@ -164,6 +171,9 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   helpdesk_email: "support@ecuci.id",
   instagram_url: "https://instagram.com/ecuci.id",
   tiktok_url: "https://tiktok.com/@ecuci.id",
+  qris_mode: "qris1",
+  qris_payload_1: "",
+  qris_payload_2: "",
 };
 
 export const ORDER_STEPS: { key: OrderStatus; label: string }[] = [
@@ -212,6 +222,12 @@ export const ORDER_STATUS_META: Record<
     bg: "bg-[#B8F2E6]",
     text: "text-[#1D243B]",
     stepIndex: 3,
+  },
+  cancelled: {
+    label: "Dibatalkan",
+    bg: "bg-[#FEE2E2]",
+    text: "text-[#991B1B]",
+    stepIndex: -1,
   },
 };
 

@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import { getAuthenticatedOwnerStore } from "@/lib/supabase/owner-auth";
 import {
-  DEFAULT_PLATFORM_QRIS_STATIC,
   buildDynamicQrisPayload,
+  selectMasterQrisForIntent,
 } from "@/lib/qris";
 import { PaymentIntentType, SAAS_CONFIG } from "@/lib/types";
 
@@ -28,20 +28,66 @@ export async function GET(request: Request) {
     );
   }
 
-  const { data, error } = await admin
+  const { data: intent, error } = await admin
     .from("payment_intents")
     .select("*")
     .eq("id", intentId)
     .maybeSingle();
 
-  if (error || !data) {
+  if (error || !intent) {
     return NextResponse.json(
       { error: "Tagihan tidak ditemukan." },
       { status: 404 }
     );
   }
 
-  return NextResponse.json({ intent: data });
+  const [{ data: store }, { data: ord }, { data: globalCfg }] =
+    await Promise.all([
+      admin
+        .from("stores")
+        .select("name, slug")
+        .eq("id", intent.store_id)
+        .maybeSingle(),
+      intent.order_id
+        ? admin
+            .from("orders")
+            .select("order_code, customer_name, service_name")
+            .eq("id", intent.order_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      admin
+        .from("platform_settings")
+        .select("qris_mode, qris_payload_1, qris_payload_2")
+        .eq("id", "global")
+        .maybeSingle(),
+    ]);
+
+  const qrisInfo = selectMasterQrisForIntent(
+    globalCfg,
+    intent.id,
+    intent.total_amount
+  );
+
+  const newsLabel =
+    intent.intent_type === "order"
+      ? `Pembayaran Order #${ord?.order_code ?? "-"} — ${
+          store?.name ?? "eCuci"
+        }`
+      : intent.intent_type === "subscription"
+      ? `Upgrade eCuci Pro (30 Hari) — ${store?.name ?? "eCuci"}`
+      : `Top Up ${intent.token_amount} Token Poin — ${store?.name ?? "eCuci"}`;
+
+  return NextResponse.json({
+    intent,
+    store_name: store?.name ?? "eCuci",
+    store_slug: store?.slug ?? "",
+    order_code: ord?.order_code ?? null,
+    news_label: newsLabel,
+    qris_slot: qrisInfo.qrisSlot,
+    qris_label: qrisInfo.qrisLabel,
+    qris_payload: qrisInfo.qrisPayload,
+    qris_static_image: qrisInfo.qrisStaticImage,
+  });
 }
 
 export async function POST(request: Request) {
@@ -77,7 +123,7 @@ export async function POST(request: Request) {
     }
     const { data: order } = await admin
       .from("orders")
-      .select("id, store_id, total_price, payment_status, is_weight_confirmed")
+      .select("id, store_id, total_price, paid_amount, payment_status, is_weight_confirmed")
       .eq("id", orderId)
       .maybeSingle();
 
@@ -102,8 +148,22 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+    const remaining = Math.max(
+      0,
+      order.total_price - (order.paid_amount ?? 0)
+    );
+    const requestedCustom = Math.round(Number(body.amount ?? 0));
     storeId = order.store_id;
-    baseAmount = order.total_price;
+    baseAmount =
+      requestedCustom > 0 && requestedCustom <= remaining
+        ? requestedCustom
+        : remaining;
+    if (baseAmount <= 0) {
+      return NextResponse.json(
+        { error: "Sisa tagihan sudah Rp0." },
+        { status: 400 }
+      );
+    }
   } else {
     // token_deposit & subscription hanya boleh dibuat oleh Owner yang login
     const ctx = await getAuthenticatedOwnerStore();
@@ -171,7 +231,7 @@ export async function POST(request: Request) {
   }
 
   const totalAmount = baseAmount + chosenCode;
-  const expiresAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
   const { data: intent, error } = await admin
     .from("payment_intents")
@@ -196,13 +256,97 @@ export async function POST(request: Request) {
     );
   }
 
-  const staticQris =
-    process.env.NEXT_PUBLIC_PLATFORM_QRIS_STATIC ||
-    DEFAULT_PLATFORM_QRIS_STATIC;
-  const qrisPayload = buildDynamicQrisPayload(staticQris, totalAmount);
+  const { data: globalCfg } = await admin
+    .from("platform_settings")
+    .select("qris_mode, qris_payload_1, qris_payload_2")
+    .eq("id", "global")
+    .maybeSingle();
+
+  const qrisInfo = selectMasterQrisForIntent(
+    globalCfg,
+    intent.id,
+    totalAmount
+  );
 
   return NextResponse.json({
     intent,
-    qris_payload: qrisPayload,
+    qris_payload: qrisInfo.qrisPayload,
+    qris_static_image: qrisInfo.qrisStaticImage,
+    qris_slot: qrisInfo.qrisSlot,
+    qris_label: qrisInfo.qrisLabel,
   });
+}
+
+export async function PATCH(request: Request) {
+  const admin = createAdminSupabase();
+  if (!admin) {
+    return NextResponse.json(
+      { error: "Supabase belum dikonfigurasi." },
+      { status: 500 }
+    );
+  }
+
+  const body = await request.json();
+  const intentId = String(body.intent_id ?? "").trim();
+  const action = String(body.action ?? "");
+
+  if (!intentId || action !== "cancel") {
+    return NextResponse.json(
+      { error: "Permintaan pembatalan tidak valid." },
+      { status: 400 }
+    );
+  }
+
+  const { data: existing } = await admin
+    .from("payment_intents")
+    .select("*")
+    .eq("id", intentId)
+    .maybeSingle();
+
+  if (!existing) {
+    return NextResponse.json(
+      { error: "Tagihan tidak ditemukan." },
+      { status: 404 }
+    );
+  }
+
+  if (existing.status !== "PENDING") {
+    return NextResponse.json({ intent: existing });
+  }
+
+  const { data: updated, error } = await admin
+    .from("payment_intents")
+    .update({ status: "EXPIRED" })
+    .eq("id", intentId)
+    .select("*")
+    .single();
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  if (existing.intent_type === "order" && existing.order_id) {
+    const { data: ord } = await admin
+      .from("orders")
+      .select("id, store_id, order_source, payment_status, paid_amount")
+      .eq("id", existing.order_id)
+      .maybeSingle();
+
+    if (ord && ord.payment_status === "unpaid" && (ord.paid_amount ?? 0) === 0) {
+      await admin
+        .from("orders")
+        .update({ status: "cancelled", updated_at: new Date().toISOString() })
+        .eq("id", ord.id);
+
+      if (ord.order_source === "manual") {
+        await admin.rpc("increment_store_balances", {
+          p_store_id: ord.store_id,
+          p_escrow_delta: 0,
+          p_token_delta: SAAS_CONFIG.MANUAL_ORDER_TOKEN_COST,
+        });
+      }
+    }
+  }
+
+  return NextResponse.json({ intent: updated });
 }

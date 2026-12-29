@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedOwnerStore } from "@/lib/supabase/owner-auth";
+import { getStoreBalanceBreakdown } from "@/lib/settlement-balance";
 import { notifyMasterTelegram } from "@/lib/telegram";
 
 export async function GET() {
@@ -26,6 +27,7 @@ export async function GET() {
     { data: services },
     { data: expenses },
     { data: withdrawals },
+    balanceBreakdown,
   ] = await Promise.all([
     ctx.admin
       .from("orders")
@@ -52,15 +54,28 @@ export async function GET() {
       .select("*")
       .eq("store_id", sid)
       .order("created_at", { ascending: false }),
+    getStoreBalanceBreakdown(ctx.admin, sid, ctx.store.escrow_balance || 0),
   ]);
+
+  const visibleOrders = (orders ?? []).filter(
+    (o) =>
+      !(
+        o.payment_method === "qris_escrow" &&
+        o.payment_status === "unpaid" &&
+        (o.paid_amount ?? 0) === 0
+      )
+  );
 
   return NextResponse.json({
     store: ctx.store,
-    orders: orders ?? [],
+    orders: visibleOrders,
     customers: customers ?? [],
     services: services ?? [],
     expenses: expenses ?? [],
     withdrawals: withdrawals ?? [],
+    settlement_balance: balanceBreakdown.settlementBalance,
+    ready_balance: balanceBreakdown.readyBalance,
+    settlement_intents: balanceBreakdown.settlementIntents,
   });
 }
 

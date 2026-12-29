@@ -71,6 +71,12 @@ export async function PATCH(request: Request) {
     tiktok_url: String(
       body.tiktok_url ?? DEFAULT_PLATFORM_SETTINGS.tiktok_url
     ).trim(),
+    qris_mode:
+      body.qris_mode === "qris2" || body.qris_mode === "mix"
+        ? body.qris_mode
+        : "qris1",
+    qris_payload_1: String(body.qris_payload_1 ?? "").trim(),
+    qris_payload_2: String(body.qris_payload_2 ?? "").trim(),
     updated_at: new Date().toISOString(),
   };
 

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import {
   ArrowRight,
@@ -26,6 +27,7 @@ import {
   ServiceFlatIcon,
   WashingMachineHeroIllustration,
 } from "./EcuciIllustrations";
+import { PoweredByKreaWords } from "./PoweredByKreaWords";
 import {
   CustomerProfile,
   LaundryOrder,
@@ -53,6 +55,7 @@ interface PublicStoreInfo {
 }
 
 export default function CustomerLinkInBio({ slug }: { slug: string }) {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<CustomerTab>("beranda");
   const [loadingStore, setLoadingStore] = useState(true);
   const [storeNotFound, setStoreNotFound] = useState(false);
@@ -386,6 +389,14 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
         showToast(data.error ?? "Gagal membuat tagihan QRIS.");
         return;
       }
+      if (data.intent?.id) {
+        router.push(
+          `/bayar/${data.intent.id}?returnTo=${encodeURIComponent(
+            `/${store?.slug ?? slug}`
+          )}`
+        );
+        return;
+      }
       setQrisIntent(data.intent);
       if (data.qris_payload) {
         const img = await QRCode.toDataURL(data.qris_payload, {
@@ -456,14 +467,15 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
       {qrisIntent && (
         <div className="fixed inset-0 z-50 bg-[#1D243B]/40 backdrop-blur-[2px] flex items-center justify-center p-4">
           <div className="w-full max-w-[360px] bg-[#F8FCFA] rounded-3xl p-5 doobi-card space-y-3 text-center">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-bold text-[#1D243B]">
-                Bayar QRIS (Escrow)
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-display text-base font-bold text-[#1D243B] text-left">
+                Bayar QRIS
               </h3>
               <button
                 type="button"
                 onClick={() => setQrisIntent(null)}
-                className="w-8 h-8 rounded-full bg-white border border-[#1D243B] flex items-center justify-center"
+                aria-label="Tutup"
+                className="w-8 h-8 shrink-0 rounded-full bg-white border-[1.5px] border-[#1D243B] shadow-[2px_2px_0px_#1D243B] hover:bg-[#FEE2E2] hover:text-[#991B1B] active:translate-y-0.5 transition-all flex items-center justify-center text-[#1D243B]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -475,7 +487,7 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                   Pembayaran Lunas!
                 </p>
                 <p className="text-xs text-[#166534]">
-                  Payhook telah mengonfirmasi pembayaranmu secara otomatis.
+                  Pembayaranmu berhasil dikonfirmasi.
                 </p>
               </div>
             ) : (
@@ -507,7 +519,7 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                 )}
 
                 <p className="text-[11px] text-[#5C6970]">
-                  Menunggu konfirmasi otomatis dari Payhook...
+                  Menunggu konfirmasi otomatis...
                 </p>
               </>
             )}
@@ -543,7 +555,7 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
           </div>
         </header>
 
-        <main className="flex-1 px-5 pb-6 overflow-y-auto space-y-4">
+        <main className="flex-1 px-5 pb-24 overflow-y-auto space-y-4">
           {activeTab === "beranda" && (
             <>
               <section className="bg-[#FFF3B0] rounded-2xl p-4 doobi-card flex items-center justify-between gap-3">
@@ -614,6 +626,9 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                         </p>
                         <p className="text-[11px] text-[#5C6970] mt-0.5 truncate">
                           {svc.subtitle}
+                        </p>
+                        <p className="text-[10px] font-semibold text-[#187A69] mt-0.5">
+                          Est. {svc.estimated_duration ?? "2 Hari"}
                         </p>
                       </div>
                     </button>
@@ -731,6 +746,8 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                   </div>
                 )}
               </section>
+
+              <PoweredByKreaWords />
             </>
           )}
 
@@ -771,7 +788,8 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                             {svc.name}
                           </p>
                           <p className="text-[11px] text-[#5C6970] mt-0.5">
-                            {formatRupiah(svc.price)}/{svc.unit}
+                            {formatRupiah(svc.price)}/{svc.unit} • Est.{" "}
+                            {svc.estimated_duration ?? "2 Hari"}
                           </p>
                         </button>
                       );
@@ -1217,38 +1235,45 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                   </button>
                 </div>
               </form>
+
+              <PoweredByKreaWords />
             </section>
           )}
         </main>
 
-        <nav className="shrink-0 w-full bg-white/95 backdrop-blur border-t border-[#DFECE7] px-4 py-2 grid grid-cols-4 gap-1 z-20">
-          {(
-            [
-              { id: "beranda", label: "Beranda", icon: Home },
-              { id: "nyuci", label: "Nyuci", icon: Shirt },
-              { id: "riwayat", label: "Riwayat", icon: Clock },
-              { id: "profil", label: "Profil", icon: User },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors ${
-                  active
-                    ? "text-[#187A69] font-bold bg-[#E9F8F4]"
-                    : "text-[#6B7A75] hover:text-[#1D243B]"
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span className="text-[11px] mt-0.5">{tab.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        {/* Floating Pill Bottom Navigation Bar (4 Tabs, Fixed at bottom) */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 px-4 pb-3.5 z-20">
+          <nav className="pointer-events-auto w-full bg-white/95 backdrop-blur rounded-full doobi-card px-2 py-1.5 grid grid-cols-4 gap-1">
+            {(
+              [
+                { id: "beranda", label: "Beranda", icon: Home },
+                { id: "nyuci", label: "Nyuci", icon: Shirt },
+                { id: "riwayat", label: "Riwayat", icon: Clock },
+                { id: "profil", label: "Profil", icon: User },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex flex-col items-center justify-center py-1.5 rounded-full transition-all ${
+                    active
+                      ? "bg-[#D9F4EE] border border-[#1D243B] text-[#1D243B] font-bold"
+                      : "text-[#6B7A75] hover:text-[#1D243B]"
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span className="text-[11px] mt-0.5 leading-none">
+                    {tab.label}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
       </div>
     </div>
   );

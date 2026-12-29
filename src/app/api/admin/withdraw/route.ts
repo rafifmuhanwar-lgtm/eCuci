@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedOwnerStore } from "@/lib/supabase/owner-auth";
+import { getStoreBalanceBreakdown } from "@/lib/settlement-balance";
 import { SAAS_CONFIG, formatRupiah } from "@/lib/types";
 import { notifyMasterTelegram } from "@/lib/telegram";
 
@@ -40,9 +41,19 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-  if (grossAmount > ctx.store.escrow_balance) {
+  const { readyBalance } = await getStoreBalanceBreakdown(
+    ctx.admin,
+    ctx.store.id,
+    ctx.store.escrow_balance || 0
+  );
+
+  if (grossAmount > readyBalance) {
     return NextResponse.json(
-      { error: "Saldo escrow tidak mencukupi." },
+      {
+        error: `Saldo Siap Ditarik tidak mencukupi (tersedia ${formatRupiah(
+          readyBalance
+        )}).`,
+      },
       { status: 400 }
     );
   }

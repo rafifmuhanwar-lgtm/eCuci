@@ -68,6 +68,7 @@ create table if not exists public.services (
   store_id uuid not null references public.stores(id) on delete cascade,
   name text not null,
   subtitle text not null,
+  estimated_duration text not null default '2 Hari',
   price integer not null check (price >= 0),
   unit text not null default 'kg' check (unit in ('kg', 'item', 'paket')),
   icon_key text not null default 'shirt' check (icon_key in ('shirt', 'washer', 'bolt', 'scooter')),
@@ -87,6 +88,7 @@ create table if not exists public.customers (
   phone text not null,
   name text not null,
   address text not null,
+  deposit_balance integer not null default 0,
   notes text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -111,11 +113,12 @@ create table if not exists public.orders (
   quantity numeric(10, 2) not null default 1,
   unit text not null default 'kg',
   total_price integer not null default 0,
+  paid_amount integer not null default 0,
   pickup_type text not null default 'pickup_delivery' check (pickup_type in ('pickup_delivery', 'drop_off')),
   order_source text not null default 'online' check (order_source in ('online', 'manual')),
-  status text not null default 'received' check (status in ('received', 'washing', 'ironing', 'ready', 'delivering', 'completed')),
+  status text not null default 'received' check (status in ('received', 'washing', 'ironing', 'ready', 'delivering', 'completed', 'cancelled')),
   payment_status text not null default 'unpaid' check (payment_status in ('unpaid', 'paid')),
-  payment_method text not null default 'cash' check (payment_method in ('cash', 'qris_escrow')),
+  payment_method text not null default 'cash' check (payment_method in ('cash', 'qris_escrow', 'deposit')),
   is_weight_confirmed boolean not null default false,
   notes text,
   created_at timestamptz not null default now(),
@@ -286,6 +289,8 @@ create policy "Owner manages own withdrawals"
 -- Expenses: Owner kelola pengeluaran tokonya
 alter table public.orders
   add column if not exists is_weight_confirmed boolean not null default false;
+alter table public.orders
+  add column if not exists paid_amount integer not null default 0;
 
 -- ============================================================================
 -- FUNGSI RPC ATOMIC UNTUK SALDO ESCROW & TOKEN POIN (Mencegah Race Condition)

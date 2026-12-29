@@ -32,6 +32,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { EcuciLogo } from "./EcuciIllustrations";
+import { IdrInput } from "./IdrInput";
 import {
   DEFAULT_PLATFORM_SETTINGS,
   LaundryOrder,
@@ -417,12 +418,13 @@ export default function MasterPortal({
       {previewBroadcast && (
         <div className="fixed inset-0 z-50 bg-[#1D243B]/45 backdrop-blur-[2px] flex items-center justify-center p-4">
           <div className="w-full max-w-[420px] bg-[#F8FCFA] rounded-3xl p-6 doobi-card space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <EcuciLogo size="sm" />
               <button
                 type="button"
                 onClick={() => setPreviewBroadcast(false)}
-                className="w-8 h-8 rounded-full bg-white border border-[#1D243B] flex items-center justify-center"
+                aria-label="Tutup"
+                className="w-8 h-8 shrink-0 rounded-full bg-white border-[1.5px] border-[#1D243B] shadow-[2px_2px_0px_#1D243B] hover:bg-[#FEE2E2] hover:text-[#991B1B] active:translate-y-0.5 transition-all flex items-center justify-center text-[#1D243B]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -553,7 +555,7 @@ export default function MasterPortal({
                 <div className="w-8 h-8 rounded-lg bg-[#FFF3B0] border border-[#1D243B] flex items-center justify-center">
                   <Wallet className="w-4 h-4 text-[#B45309]" />
                 </div>
-                <p className="text-xs text-[#5C6970]">Total Saldo Escrow</p>
+                <p className="text-xs text-[#5C6970]">Total Saldo Toko</p>
                 <p className="font-display text-2xl font-bold">
                   {formatRupiah(metrics.totalEscrow)}
                 </p>
@@ -739,7 +741,7 @@ export default function MasterPortal({
                       "Email Owner",
                       "Paket",
                       "Status",
-                      "Saldo Escrow",
+                      "Saldo Toko",
                       "Token Poin",
                     ],
                     filteredStores.map((s) => [
@@ -816,7 +818,7 @@ export default function MasterPortal({
                       <div className="grid grid-cols-2 gap-2 bg-[#F8FCFA] p-3 rounded-xl border border-[#DFECE7] text-xs">
                         <div>
                           <p className="text-[10px] text-[#5C6970]">
-                            Saldo Escrow
+                            Saldo Toko
                           </p>
                           <p className="font-bold text-[#1D243B]">
                             {formatRupiah(s.escrow_balance)}
@@ -1405,18 +1407,18 @@ export default function MasterPortal({
               <div className="grid sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <label className="font-bold text-[#1D243B]">
-                    Min. Penarikan Saldo (Rp)
+                    Min. Penarikan Saldo
                   </label>
-                  <input
-                    type="number"
+                  <IdrInput
                     value={settings.min_withdraw_amount}
-                    onChange={(e) =>
+                    onValueChange={(raw) =>
                       setSettings({
                         ...settings,
-                        min_withdraw_amount: Number(e.target.value) || 0,
+                        min_withdraw_amount: Number(raw) || 0,
                       })
                     }
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-bold focus:border-[#1D243B] focus:outline-none"
+                    className="rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus-within:border-[#1D243B]"
+                    inputClassName="text-xs font-bold py-2.5 pr-3"
                   />
                 </div>
                 <div className="space-y-1">
@@ -1438,18 +1440,18 @@ export default function MasterPortal({
                 </div>
                 <div className="space-y-1">
                   <label className="font-bold text-[#1D243B]">
-                    Harga Langganan Pro (Rp)
+                    Harga Langganan Pro
                   </label>
-                  <input
-                    type="number"
+                  <IdrInput
                     value={settings.pro_plan_price}
-                    onChange={(e) =>
+                    onValueChange={(raw) =>
                       setSettings({
                         ...settings,
-                        pro_plan_price: Number(e.target.value) || 0,
+                        pro_plan_price: Number(raw) || 0,
                       })
                     }
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-bold focus:border-[#1D243B] focus:outline-none"
+                    className="rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus-within:border-[#1D243B]"
+                    inputClassName="text-xs font-bold py-2.5 pr-3"
                   />
                 </div>
               </div>
@@ -1565,6 +1567,104 @@ export default function MasterPortal({
                       setSettings({ ...settings, tiktok_url: e.target.value })
                     }
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus:border-[#1D243B] focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Pengaturan 2 Master QRIS */}
+            <div className="bg-white rounded-3xl p-5 doobi-card space-y-4">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-[#D9F4EE] border border-[#1D243B] flex items-center justify-center">
+                  <QrCode className="w-4 h-4 text-[#187A69]" />
+                </div>
+                <div>
+                  <h2 className="font-display text-base font-bold text-[#1D243B]">
+                    Pengaturan 2 Master QRIS (Utama &amp; KreaWords)
+                  </h2>
+                  <p className="text-[11px] text-[#5C6970]">
+                    Atur QRIS mana yang ditampilkan di halaman pembayaran (bisa
+                    juga lewat Telegram: /qris1, /qris2, /qrismix).
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                {(
+                  [
+                    {
+                      id: "qris1",
+                      title: "1. QRIS 1 (Utama)",
+                      desc: "Gunakan QRIS pertama untuk semua transaksi.",
+                    },
+                    {
+                      id: "qris2",
+                      title: "2. QRIS 2 (KreaWords)",
+                      desc: "Gunakan QRIS KreaWords - Software.",
+                    },
+                    {
+                      id: "mix",
+                      title: "3. Campur (Mix)",
+                      desc: "Bergantian otomatis antara QRIS 1 & QRIS 2.",
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const active = (settings.qris_mode ?? "qris1") === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        setSettings({ ...settings, qris_mode: opt.id })
+                      }
+                      className={`text-left rounded-2xl p-3.5 border-[1.5px] transition-all ${
+                        active
+                          ? "bg-[#D9F4EE] border-[#1D243B]"
+                          : "bg-[#F8FCFA] border-[#DFECE7]"
+                      }`}
+                    >
+                      <p className="font-bold text-[#1D243B]">{opt.title}</p>
+                      <p className="text-[11px] text-[#5C6970] mt-0.5">
+                        {opt.desc}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="space-y-1">
+                  <label className="font-bold text-[#1D243B]">
+                    Payload String QRIS 1 (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Kosongkan untuk pakai default .env.local"
+                    value={settings.qris_payload_1 ?? ""}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        qris_payload_1: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus:border-[#1D243B] focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-bold text-[#1D243B]">
+                    Payload String QRIS 2 (KreaWords - Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Kosongkan untuk pakai gambar QRIS KreaWords"
+                    value={settings.qris_payload_2 ?? ""}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        qris_payload_2: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus:border-[#1D243B] focus:outline-none"
                   />
                 </div>
               </div>

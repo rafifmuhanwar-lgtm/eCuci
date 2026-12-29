@@ -26,12 +26,42 @@ export async function POST(request: Request) {
   const address = String(body.customer_address ?? "").trim() || "Datang ke Toko";
   const serviceId = body.service_id ? String(body.service_id) : null;
   const serviceName = String(body.service_name ?? "Cuci Kiloan");
-  const quantity = Math.max(0.5, Number(body.quantity ?? 1));
+  const quantity = Math.max(
+    0.1,
+    Math.round(
+      (Number(String(body.quantity ?? 1).replace(",", ".")) || 1) * 100
+    ) / 100
+  );
   const unit = String(body.unit ?? "kg");
   const totalPrice = Math.max(0, Math.round(Number(body.total_price ?? 0)));
   const pickupType =
     body.pickup_type === "pickup_delivery" ? "pickup_delivery" : "drop_off";
-  const paymentStatus = body.payment_status === "paid" ? "paid" : "unpaid";
+  const paymentOption = String(body.payment_option ?? "");
+  const paymentMethod: "cash" | "qris_escrow" | "deposit" =
+    body.payment_method === "qris_escrow"
+      ? "qris_escrow"
+      : body.payment_method === "deposit"
+      ? "deposit"
+      : "cash";
+
+  let paymentStatus: "paid" | "unpaid" =
+    body.payment_status === "paid" ? "paid" : "unpaid";
+  let paidAmount = 0;
+
+  if (paymentMethod === "cash") {
+    if (paymentOption === "paid" || paymentStatus === "paid") {
+      paymentStatus = "paid";
+      paidAmount = totalPrice;
+    } else if (paymentOption === "dp") {
+      const dp = Math.min(totalPrice, Math.max(0, Math.round(Number(body.paid_amount ?? 0))));
+      paidAmount = dp;
+      paymentStatus = dp >= totalPrice && totalPrice > 0 ? "paid" : "unpaid";
+    }
+  } else {
+    // Jika pilih QRIS, status tetap unpaid & paid_amount 0 sampai webhook Payhook masuk
+    paymentStatus = "unpaid";
+    paidAmount = 0;
+  }
 
   if (!name) {
     return NextResponse.json(
@@ -40,29 +70,63 @@ export async function POST(request: Request) {
     );
   }
 
-  let customerId: string | null = null;
-  if (phone !== "-" && phone.length >= 8) {
-    const { data: cust } = await ctx.admin
-      .from("customers")
-      .upsert(
-        {
-          store_id: ctx.store.id,
-          phone,
-          name,
-          address,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "store_id,phone" }
-      )
-      .select("id")
-      .single();
-    customerId = cust?.id ?? null;
-  }
-
   const orderCode =
     "EC" +
     new Date().toISOString().slice(2, 4) +
     String(Math.floor(100000 + Math.random() * 900000));
+
+  const dbCustomerPhone =
+    phone !== "-" && phone.length >= 6 ? phone : `OFFLINE-${orderCode}`;
+
+  const { data: savedCustomer } = await ctx.admin
+    .from("customers")
+    .upsert(
+      {
+        store_id: ctx.store.id,
+        phone: dbCustomerPhone,
+        name,
+        address,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "store_id,phone" }
+    )
+    .select("*")
+    .single();
+  const customerId: string | null = savedCustomer?.id ?? null;
+  let finalCustomer = savedCustomer;
+
+  if (paymentMethod === "deposit") {
+    const chargeAmount =
+      paymentOption === "dp"
+        ? Math.min(totalPrice, Math.max(0, Math.round(Number(body.paid_amount ?? 0))))
+        : totalPrice;
+    const currentDeposit = savedCustomer?.deposit_balance ?? 0;
+    if (!savedCustomer || currentDeposit < chargeAmount) {
+      return NextResponse.json(
+        {
+          error: `Saldo deposit member tidak mencukupi (tersedia Rp${currentDeposit.toLocaleString(
+            "id-ID"
+          )}, butuh Rp${chargeAmount.toLocaleString("id-ID")}).`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const { data: debitedCust } = await ctx.admin
+      .from("customers")
+      .update({
+        deposit_balance: currentDeposit - chargeAmount,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", savedCustomer.id)
+      .select("*")
+      .single();
+
+    if (debitedCust) finalCustomer = debitedCust;
+    paidAmount = chargeAmount;
+    paymentStatus =
+      chargeAmount >= totalPrice && totalPrice > 0 ? "paid" : "unpaid";
+  }
 
   const { data: order, error: orderError } = await ctx.admin
     .from("orders")
@@ -78,11 +142,12 @@ export async function POST(request: Request) {
       quantity,
       unit,
       total_price: totalPrice,
+      paid_amount: paidAmount,
       pickup_type: pickupType,
       order_source: "manual",
       status: "received",
       payment_status: paymentStatus,
-      payment_method: "cash",
+      payment_method: paymentMethod,
       is_weight_confirmed: true,
     })
     .select("*")
@@ -126,7 +191,11 @@ export async function POST(request: Request) {
       .eq("id", ctx.store.id);
   }
 
-  return NextResponse.json({ order, token_points: nextTokens });
+  return NextResponse.json({
+    order,
+    customer: finalCustomer ?? null,
+    token_points: nextTokens,
+  });
 }
 
 export async function PATCH(request: Request) {
@@ -153,7 +222,12 @@ export async function PATCH(request: Request) {
   }
   if (body.payment_status) updates.payment_status = String(body.payment_status);
   if (body.quantity !== undefined) {
-    updates.quantity = Math.max(0.5, Number(body.quantity));
+    updates.quantity = Math.max(
+      0.1,
+      Math.round(
+        (Number(String(body.quantity).replace(",", ".")) || 0.5) * 100
+      ) / 100
+    );
     updates.is_weight_confirmed = true;
   }
   if (body.total_price !== undefined) {

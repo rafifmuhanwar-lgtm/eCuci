@@ -167,7 +167,7 @@ export default function LandingPage() {
               <StorefrontIllustration />
             </div>
             <h2 className="font-display text-2xl font-bold text-[#1D243B]">
-              Dashboard Escrow, Kasir, & QR Code
+              Dashboard Laundry, Kasir, & QR Code
             </h2>
             <ul className="space-y-2.5 text-sm text-[#3D4E49]">
               <li className="flex items-start gap-2.5">
@@ -181,7 +181,7 @@ export default function LandingPage() {
                 <CheckCircle2 className="w-4 h-4 text-[#188B77] shrink-0 mt-0.5" />
                 <span>
                   Dana pembayaran QRIS pelanggan aman di{" "}
-                  <strong>Saldo Escrow</strong> dan siap ditarik kapan saja.
+                  <strong>Saldo Terkelola Otomatis</strong> dan siap ditarik kapan saja setelah H+1.
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
@@ -228,7 +228,7 @@ export default function LandingPage() {
                   <li className="flex items-start gap-2">
                     <CheckCircle2 className="w-4 h-4 text-[#188B77] shrink-0 mt-0.5" />
                     <span>
-                      Penarikan saldo escrow kena biaya layanan{" "}
+                      Penarikan saldo kena biaya layanan{" "}
                       <strong>2%</strong>
                     </span>
                   </li>
@@ -319,7 +319,7 @@ export default function LandingPage() {
               {
                 step: "3",
                 title: "Terima Order & Cairkan",
-                desc: "Pelanggan pesan & bayar QRIS otomatis, saldo masuk escrow dan siap ditarik.",
+                desc: "Pelanggan pesan & bayar QRIS otomatis, saldo otomatis masuk dan siap ditarik.",
               },
             ].map((item) => (
               <div

@@ -51,7 +51,7 @@ export default function OwnerLoginPage() {
               Portal Pemilik Laundry
             </span>
             <h1 className="font-display text-xl font-bold text-[#1D243B] mt-2 leading-snug">
-              Kelola Pesanan & Saldo Escrow
+              Kelola usaha Laundry kamu dengan eCuci!
             </h1>
           </div>
           <StorefrontIllustration />
