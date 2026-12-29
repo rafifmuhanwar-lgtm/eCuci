@@ -21,9 +21,23 @@ import { PoweredByKreaWords } from "./PoweredByKreaWords";
 
 export default function LandingPage() {
   return (
-    <div className="min-h-screen bg-[#EAF4F0] text-[#1D243B]">
+    <div className="relative min-h-screen bg-[#EAF4F0] text-[#1D243B] overflow-x-hidden">
+      {/* Background Ilustrasi Mint (Fixed Layer, Aman di Mobile & Desktop) */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/landing-bg.jpg"
+          alt=""
+          className="w-full h-full object-cover object-center opacity-85 sm:opacity-75"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#EAF4F0]/25 via-[#EAF4F0]/45 to-[#EAF4F0]/35" />
+      </div>
+
       {/* Top Navbar */}
-      <header className="sticky top-0 z-30 bg-[#EAF4F0]/90 backdrop-blur border-b border-[#D4E6DF]">
+      <header className="sticky top-0 z-30 bg-transparent">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <EcuciLogo size="md" />
 
@@ -57,7 +71,7 @@ export default function LandingPage() {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-16">
+      <main className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-16">
         {/* Hero Section */}
         <section className="grid md:grid-cols-12 gap-8 items-center">
           <div className="md:col-span-7 space-y-5">
@@ -489,7 +503,7 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="bg-[#1D243B] text-white rounded-t-[32px] mt-14 pt-12 pb-8">
+      <footer className="relative z-10 bg-[#1D243B] text-white rounded-t-[32px] mt-14 pt-12 pb-8">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 space-y-8">
           <div className="grid sm:grid-cols-12 gap-8 items-start">
             <div className="sm:col-span-6 space-y-4">
