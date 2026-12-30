@@ -44,6 +44,10 @@ export interface StoreData {
   payout_bank: string | null;
   payout_account_number: string | null;
   payout_account_name: string | null;
+  open_hour?: string;
+  close_hour?: string;
+  is_open_override?: boolean | null;
+  pickup_schedules?: string[];
   created_at: string;
 }
 
@@ -90,7 +94,61 @@ export interface LaundryOrder {
   payment_status: PaymentStatus;
   payment_method: PaymentMethod;
   is_weight_confirmed?: boolean;
+  qc_photo_url?: string | null;
+  promo_code?: string | null;
+  discount_amount?: number;
   notes?: string | null;
+  created_at: string;
+}
+
+export interface DepositMutation {
+  id: string;
+  store_id: string;
+  customer_id: string;
+  order_id?: string | null;
+  type: "topup" | "deduct" | "refund";
+  amount: number;
+  balance_after: number;
+  notes?: string | null;
+  created_at: string;
+}
+
+export interface PromoCode {
+  id: string;
+  store_id: string;
+  code: string;
+  discount_type: "percent" | "fixed";
+  discount_value: number;
+  min_order: number;
+  max_discount: number;
+  usage_limit: number;
+  used_count: number;
+  is_active: boolean;
+  expires_at?: string | null;
+  created_at: string;
+}
+
+export interface CashShift {
+  id: string;
+  store_id: string;
+  opened_by: string;
+  opening_cash: number;
+  expected_cash: number;
+  actual_cash?: number | null;
+  difference?: number | null;
+  status: "open" | "closed";
+  notes?: string | null;
+  opened_at: string;
+  closed_at?: string | null;
+}
+
+export interface StoreStaff {
+  id: string;
+  store_id: string;
+  name: string;
+  role: "kasir" | "kurir";
+  pin?: string;
+  is_active: boolean;
   created_at: string;
 }
 

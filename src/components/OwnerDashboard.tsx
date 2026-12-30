@@ -10,6 +10,8 @@ import {
   Banknote,
   BarChart3,
   Bell,
+  Building2,
+  Camera,
   ChevronRight,
   Clock,
   Coins,
@@ -17,6 +19,7 @@ import {
   Crown,
   Download,
   ExternalLink,
+  History,
   Home,
   Landmark,
   LogOut,
@@ -36,13 +39,16 @@ import {
   Shirt,
   Smartphone,
   Store,
+  Tag,
   Trash2,
   TrendingUp,
+  Truck,
   Users,
   Wallet,
   X,
   XCircle,
 } from "lucide-react";
+import OwnerOperationsPanel, { OperationsModalKind } from "./OwnerOperationsPanel";
 import {
   EcuciLogo,
   ServiceFlatIcon,
@@ -166,6 +172,17 @@ export default function OwnerDashboard({
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<AdminTab>("beranda");
   const [store, setStore] = useState<StoreData | null>(null);
+  const [stores, setStores] = useState<StoreData[]>([]);
+  const [opsModal, setOpsModal] = useState<OperationsModalKind>(null);
+  const [historyCustomer, setHistoryCustomer] = useState<CustomerProfile | null>(null);
+  const [newScheduleSlot, setNewScheduleSlot] = useState("");
+  const [walkPromoCode, setWalkPromoCode] = useState("");
+  const [walkAppliedPromo, setWalkAppliedPromo] = useState<{
+    code: string;
+    discount_amount: number;
+  } | null>(null);
+  const [walkPromoError, setWalkPromoError] = useState<string | null>(null);
+  const [checkingWalkPromo, setCheckingWalkPromo] = useState(false);
   const [orders, setOrders] = useState<LaundryOrder[]>([]);
   const [customers, setCustomers] = useState<CustomerProfile[]>([]);
   const [services, setServices] = useState<ServiceItem[]>([]);
@@ -324,6 +341,7 @@ export default function OwnerDashboard({
       }
       const data = await res.json();
       setStore(data.store ?? null);
+      setStores(data.stores ?? (data.store ? [data.store] : []));
       const nextOrders: LaundryOrder[] = data.orders ?? [];
       if (
         prevOrderCountRef.current !== null &&
@@ -724,8 +742,9 @@ export default function OwnerDashboard({
       walkPickup === "pickup_delivery" &&
       fee > 0 &&
       !(freeMin > 0 && subtotal >= freeMin);
-    return subtotal + (applyDelivery ? fee : 0);
-  }, [services, walkItems, walkServiceId, walkQty, walkPickup, store]);
+    const gross = subtotal + (applyDelivery ? fee : 0);
+    return Math.max(0, gross - (walkAppliedPromo?.discount_amount ?? 0));
+  }, [services, walkItems, walkServiceId, walkQty, walkPickup, store, walkAppliedPromo]);
 
   const openCreateOrderPage = () => {
     setWalkStep(1);
@@ -802,6 +821,12 @@ export default function OwnerDashboard({
           paid_amount: dpVal,
           payment_method:
             walkPayOption === "unpaid" ? "cash" : walkPayMethod,
+          ...(walkAppliedPromo
+            ? {
+                promo_code: walkAppliedPromo.code,
+                discount_amount: walkAppliedPromo.discount_amount,
+              }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -848,6 +873,9 @@ export default function OwnerDashboard({
       setWalkItems([]);
       setWalkPayOption("unpaid");
       setWalkDpAmount("10000");
+      setWalkPromoCode("");
+      setWalkAppliedPromo(null);
+      setWalkPromoError(null);
       setWalkPayMethod("cash");
       setCustSearch("");
       if (!shouldShowQris) {
@@ -1154,6 +1182,16 @@ export default function OwnerDashboard({
         payout_bank: store.payout_bank ?? "",
         payout_account_number: store.payout_account_number ?? "",
         payout_account_name: store.payout_account_name ?? "",
+        open_hour: store.open_hour ?? "08:00",
+        close_hour: store.close_hour ?? "21:00",
+        is_open_override:
+          store.is_open_override === undefined ? null : store.is_open_override,
+        pickup_schedules: store.pickup_schedules ?? [
+          "Secepatnya (Hari Ini)",
+          "Pagi (08:00 - 11:00)",
+          "Siang (12:00 - 15:00)",
+          "Sore (16:00 - 19:00)",
+        ],
       }),
     });
     const data = await res.json();
@@ -1869,6 +1907,22 @@ export default function OwnerDashboard({
       )}
 
       {/* Modal Edit Berat & Harga Aktual */}
+      {/* Modal Operasional Tambahan (#5, #6, #7, #8, #12, #15) */}
+      <OwnerOperationsPanel
+        modal={opsModal}
+        onClose={() => setOpsModal(null)}
+        store={store}
+        stores={stores}
+        orders={orders}
+        selectedCustomer={historyCustomer}
+        onRefreshStore={loadDashboardData}
+        onUpdateOrderStatus={async (orderId, st) => {
+          await handleStatusChange(orderId, st as OrderStatus);
+        }}
+        onToast={showToast}
+      />
+
+      {/* Modal Edit Berat / Harga Pesanan */}
       {editingOrder && (
         <div className="fixed inset-0 z-50 bg-[#1D243B]/40 backdrop-blur-[2px] flex items-center justify-center p-4">
           <form
@@ -1932,7 +1986,16 @@ export default function OwnerDashboard({
           <Link href="/" title="Beranda eCuci">
             <EcuciLogo size="sm" />
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setOpsModal("branches")}
+              className="px-2.5 py-1 rounded-full border border-[#1D243B] bg-white text-[10px] font-bold inline-flex items-center gap-1"
+              title="Kelola & Pindah Cabang"
+            >
+              <Building2 className="w-3 h-3 text-[#187A69]" />
+              <span>{stores.length > 1 ? `${stores.length} Cabang` : "Cabang"}</span>
+            </button>
             <span
               className={`px-2.5 py-1 rounded-full border border-[#1D243B] text-[10px] font-bold inline-flex items-center gap-1 ${
                 isProActive ? "bg-[#FFF3B0]" : "bg-[#D9F4EE]"
@@ -2083,6 +2146,34 @@ export default function OwnerDashboard({
                         setOrderFilter("cancelled");
                         setActiveTab("pesanan");
                       },
+                    },
+                    {
+                      label: "Tutup Kasir",
+                      icon: Landmark,
+                      boxBg: "bg-[#D9F4EE]",
+                      iconColor: "text-[#136A5B]",
+                      onClick: () => setOpsModal("shifts"),
+                    },
+                    {
+                      label: "Tugas Kurir",
+                      icon: Truck,
+                      boxBg: "bg-[#E9E4FF]",
+                      iconColor: "text-[#3D2C8D]",
+                      onClick: () => setOpsModal("courier"),
+                    },
+                    {
+                      label: "Kode Promo",
+                      icon: Tag,
+                      boxBg: "bg-[#FFF3B0]",
+                      iconColor: "text-[#B45309]",
+                      onClick: () => setOpsModal("promos"),
+                    },
+                    {
+                      label: "Pegawai & PIN",
+                      icon: Users,
+                      boxBg: "bg-[#D9F4EE]",
+                      iconColor: "text-[#187A69]",
+                      onClick: () => setOpsModal("staff"),
                     },
                   ].map((item) => {
                     const Icon = item.icon;
@@ -2918,6 +3009,71 @@ export default function OwnerDashboard({
                             </div>
                           );
                         })()}
+                    </div>
+                  </div>
+
+                  {/* Promo Opsional di Kasir */}
+                  <div className="bg-white rounded-2xl p-4 clean-card space-y-2">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#1D243B]">
+                        Kode Promo (Opsional)
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          placeholder="Kode promo..."
+                          value={walkPromoCode}
+                          onChange={(e) => {
+                            setWalkPromoCode(e.target.value.toUpperCase());
+                            setWalkPromoError(null);
+                          }}
+                          className="flex-1 px-3 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-xs font-bold uppercase"
+                        />
+                        <button
+                          type="button"
+                          disabled={checkingWalkPromo || !walkPromoCode.trim()}
+                          onClick={async () => {
+                            if (!store || !walkPromoCode.trim()) return;
+                            setCheckingWalkPromo(true);
+                            setWalkPromoError(null);
+                            try {
+                              const baseTotal = walkTotal + (walkAppliedPromo?.discount_amount ?? 0);
+                              const res = await fetch(
+                                `/api/promos/validate?storeId=${encodeURIComponent(
+                                  store.id
+                                )}&code=${encodeURIComponent(
+                                  walkPromoCode.trim()
+                                )}&subtotal=${baseTotal}`
+                              );
+                              const data = await res.json();
+                              if (!res.ok) {
+                                setWalkAppliedPromo(null);
+                                setWalkPromoError(data.error ?? "Kode tidak valid");
+                              } else {
+                                setWalkAppliedPromo({
+                                  code: data.promo.code,
+                                  discount_amount: data.discount_amount ?? 0,
+                                });
+                              }
+                            } finally {
+                              setCheckingWalkPromo(false);
+                            }
+                          }}
+                          className="px-3.5 py-2 rounded-xl bg-[#187A69] text-white text-xs font-bold disabled:opacity-50"
+                        >
+                          {checkingWalkPromo ? "..." : "Pakai"}
+                        </button>
+                      </div>
+                      {walkPromoError && (
+                        <p className="text-[10px] font-semibold text-red-600">
+                          {walkPromoError}
+                        </p>
+                      )}
+                      {walkAppliedPromo && (
+                        <p className="text-[10px] font-bold text-[#136A5B]">
+                          Promo {walkAppliedPromo.code} aktif: -{formatRupiah(walkAppliedPromo.discount_amount)}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -4068,16 +4224,28 @@ export default function OwnerDashboard({
                             {formatRupiah(c.deposit_balance ?? 0)}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDepositModalCustomer(c);
-                            setDepositMemberAmount("50000");
-                          }}
-                          className="px-2.5 py-1 rounded-full bg-[#FFF3B0] border border-[#1D243B] text-[10px] font-bold text-[#1D243B]"
-                        >
-                          + Isi Deposit
-                        </button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHistoryCustomer(c);
+                              setOpsModal("deposit_history");
+                            }}
+                            className="px-2.5 py-1 rounded-full bg-[#E9E4FF] border border-[#1D243B] text-[10px] font-bold text-[#3D2C8D]"
+                          >
+                            Riwayat
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDepositModalCustomer(c);
+                              setDepositMemberAmount("50000");
+                            }}
+                            className="px-2.5 py-1 rounded-full bg-[#FFF3B0] border border-[#1D243B] text-[10px] font-bold text-[#1D243B]"
+                          >
+                            + Isi Deposit
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -4493,11 +4661,147 @@ export default function OwnerDashboard({
                         />
                       </div>
                     </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div className="space-y-1">
+                        <label className="text-[11px] text-[#5C6970]">
+                          Jam Buka
+                        </label>
+                        <input
+                          type="time"
+                          value={store.open_hour ?? "08:00"}
+                          onChange={(e) =>
+                            setStore({ ...store, open_hour: e.target.value })
+                          }
+                          className="w-full px-2.5 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-xs font-bold"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] text-[#5C6970]">
+                          Jam Tutup
+                        </label>
+                        <input
+                          type="time"
+                          value={store.close_hour ?? "21:00"}
+                          onChange={(e) =>
+                            setStore({ ...store, close_hour: e.target.value })
+                          }
+                          className="w-full px-2.5 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-xs font-bold"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] text-[#5C6970]">
+                          Status Toko
+                        </label>
+                        <select
+                          value={
+                            store.is_open_override === true
+                              ? "open"
+                              : store.is_open_override === false
+                              ? "closed"
+                              : "auto"
+                          }
+                          onChange={(e) =>
+                            setStore({
+                              ...store,
+                              is_open_override:
+                                e.target.value === "open"
+                                  ? true
+                                  : e.target.value === "closed"
+                                  ? false
+                                  : null,
+                            })
+                          }
+                          className="w-full px-2 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-xs font-bold"
+                        >
+                          <option value="auto">Otomatis</option>
+                          <option value="open">Buka</option>
+                          <option value="closed">Tutup</option>
+                        </select>
+                      </div>
+                    </div>
+                    {/* Slot Jadwal Antar Jemput Dinamis */}
+                    <div className="space-y-2 pt-2 border-t border-[#EFF5F2]">
+                      <label className="text-[11px] font-bold text-[#1D243B]">
+                        Slot Jadwal Antar-Jemput (Tampil di Link-in-Bio)
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          store.pickup_schedules ?? [
+                            "Secepatnya (Hari Ini)",
+                            "Pagi (08:00 - 11:00)",
+                            "Siang (12:00 - 15:00)",
+                            "Sore (16:00 - 19:00)",
+                          ]
+                        ).map((slot, idx) => (
+                          <span
+                            key={`${slot}-${idx}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#D9F4EE] border border-[#136A5B]/30 text-[11px] font-bold text-[#136A5B]"
+                          >
+                            {slot}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const current = store.pickup_schedules ?? [
+                                  "Secepatnya (Hari Ini)",
+                                  "Pagi (08:00 - 11:00)",
+                                  "Siang (12:00 - 15:00)",
+                                  "Sore (16:00 - 19:00)",
+                                ];
+                                if (current.length <= 1) return;
+                                setStore({
+                                  ...store,
+                                  pickup_schedules: current.filter(
+                                    (_, i) => i !== idx
+                                  ),
+                                });
+                              }}
+                              className="text-[#991B1B] font-bold ml-0.5"
+                              title="Hapus slot"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          placeholder="Tambah slot, misal: Malam (19:00 - 21:00)"
+                          value={newScheduleSlot}
+                          onChange={(e) => setNewScheduleSlot(e.target.value)}
+                          className="flex-1 px-3 py-1.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const val = newScheduleSlot.trim();
+                            if (!val) return;
+                            const current = store.pickup_schedules ?? [
+                              "Secepatnya (Hari Ini)",
+                              "Pagi (08:00 - 11:00)",
+                              "Siang (12:00 - 15:00)",
+                              "Sore (16:00 - 19:00)",
+                            ];
+                            if (!current.includes(val)) {
+                              setStore({
+                                ...store,
+                                pickup_schedules: [...current, val],
+                              });
+                            }
+                            setNewScheduleSlot("");
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-[#187A69] text-white text-xs font-bold shrink-0"
+                        >
+                          + Tambah
+                        </button>
+                      </div>
+                    </div>
+
                     <button
                       type="submit"
                       className="w-full py-2.5 rounded-full bg-[#FFF3B0] text-[#1D243B] font-bold doobi-btn"
                     >
-                      Simpan Ongkir & Lokasi
+                      Simpan Ongkir, Jam &amp; Lokasi
                     </button>
                   </form>
                 </>
@@ -5458,17 +5762,54 @@ export default function OwnerDashboard({
                         </div>
                       </div>
 
-                      {/* Daftar Rincian Piutang (Belum Lunas / DP) */}
+                      {/* Daftar Rincian & Aging Piutang (#16) */}
                       {unpaidOrders.length > 0 && (
                         <div className="bg-white rounded-2xl p-4 doobi-card-sm space-y-2.5 text-xs">
                           <div className="flex items-center justify-between">
                             <p className="font-bold text-[#1D243B]">
-                              Rincian Piutang ({unpaidOrders.length})
+                              Aging &amp; Rincian Piutang ({unpaidOrders.length})
                             </p>
                             <span className="text-[11px] font-bold text-[#B45309]">
                               {formatRupiah(receivables)}
                             </span>
                           </div>
+                          {(() => {
+                            const refMs = nowMs || Date.now();
+                            let b03 = 0;
+                            let b414 = 0;
+                            let b15 = 0;
+                            unpaidOrders.forEach(({ order, remaining }) => {
+                              const ageDays = Math.floor(
+                                (refMs - new Date(order.created_at).getTime()) /
+                                  86400000
+                              );
+                              if (ageDays <= 3) b03 += remaining;
+                              else if (ageDays <= 14) b414 += remaining;
+                              else b15 += remaining;
+                            });
+                            return (
+                              <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                                <div className="p-2 rounded-xl bg-[#F4FAF8] border border-[#CFE0D9]">
+                                  <p className="text-[#5C6970]">0–3 Hari</p>
+                                  <p className="font-bold text-[#1D243B]">
+                                    {formatRupiah(b03)}
+                                  </p>
+                                </div>
+                                <div className="p-2 rounded-xl bg-[#FFF3B0]/60 border border-[#EAB308]">
+                                  <p className="text-[#5A5330]">4–14 Hari</p>
+                                  <p className="font-bold text-[#B45309]">
+                                    {formatRupiah(b414)}
+                                  </p>
+                                </div>
+                                <div className="p-2 rounded-xl bg-[#FEE2E2] border border-[#FCA5A5]">
+                                  <p className="text-[#991B1B]">&gt;14 Hari</p>
+                                  <p className="font-bold text-[#991B1B]">
+                                    {formatRupiah(b15)}
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          })()}
                           <div className="space-y-2">
                             {unpaidOrders.slice(0, 6).map(({ order, remaining }) => {
                               const wa = buildWaLink(order);

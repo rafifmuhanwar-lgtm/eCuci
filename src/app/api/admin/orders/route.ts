@@ -90,6 +90,9 @@ export async function POST(request: Request) {
           .join(", ")}`
       : null;
   const totalPrice = Math.max(0, Math.round(Number(body.total_price ?? 0)));
+  const promoCode = body.promo_code ? String(body.promo_code).trim().toUpperCase() : null;
+  const discountAmount = Math.max(0, Math.round(Number(body.discount_amount ?? 0)));
+  const qcPhotoUrl = body.qc_photo_url ? String(body.qc_photo_url) : null;
   const pickupType =
     body.pickup_type === "pickup_delivery" ? "pickup_delivery" : "drop_off";
   const paymentOption = String(body.payment_option ?? "");
@@ -205,6 +208,8 @@ export async function POST(request: Request) {
       payment_status: paymentStatus,
       payment_method: paymentMethod,
       is_weight_confirmed: true,
+      ...(qcPhotoUrl ? { qc_photo_url: qcPhotoUrl } : {}),
+      ...(promoCode ? { promo_code: promoCode, discount_amount: discountAmount } : {}),
       ...(itemNotes ? { notes: itemNotes } : {}),
     })
     .select("*")
@@ -215,6 +220,33 @@ export async function POST(request: Request) {
       { error: orderError?.message ?? "Gagal membuat pesanan." },
       { status: 500 }
     );
+  }
+
+  if (paymentMethod === "deposit" && finalCustomer) {
+    await ctx.admin.from("deposit_mutations").insert({
+      store_id: ctx.store.id,
+      customer_id: finalCustomer.id,
+      order_id: order.id,
+      type: "deduct",
+      amount: paidAmount,
+      balance_after: finalCustomer.deposit_balance ?? 0,
+      notes: `Pembayaran Kasir Order ${orderCode}`,
+    });
+  }
+
+  if (promoCode) {
+    const { data: pRow } = await ctx.admin
+      .from("promos")
+      .select("id, used_count")
+      .eq("store_id", ctx.store.id)
+      .eq("code", promoCode)
+      .maybeSingle();
+    if (pRow) {
+      await ctx.admin
+        .from("promos")
+        .update({ used_count: (pRow.used_count ?? 0) + 1 })
+        .eq("id", pRow.id);
+    }
   }
 
   // Potong 2 token poin secara atomic via RPC (dengan fallback aman)
@@ -290,6 +322,9 @@ export async function PATCH(request: Request) {
     }
   }
   if (body.payment_status) updates.payment_status = String(body.payment_status);
+  if (body.qc_photo_url !== undefined) {
+    updates.qc_photo_url = body.qc_photo_url ? String(body.qc_photo_url) : null;
+  }
   if (body.quantity !== undefined) {
     updates.quantity = Math.max(
       0.1,

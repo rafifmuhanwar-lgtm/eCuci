@@ -244,6 +244,14 @@ export default function DigitalTicket({ code }: { code: string }) {
               })}
             </span>
           </div>
+          {order.promo_code && (order.discount_amount ?? 0) > 0 && (
+            <div className="flex justify-between text-[#136A5B]">
+              <span>Promo ({order.promo_code})</span>
+              <span className="font-bold">
+                -{formatRupiah(order.discount_amount ?? 0)}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Total & Status Bayar */}

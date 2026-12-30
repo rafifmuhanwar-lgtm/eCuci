@@ -338,13 +338,11 @@ export async function PATCH(request: Request) {
         .update({ status: "cancelled", updated_at: new Date().toISOString() })
         .eq("id", ord.id);
 
-      if (ord.order_source === "manual") {
-        await admin.rpc("increment_store_balances", {
-          p_store_id: ord.store_id,
-          p_escrow_delta: 0,
-          p_token_delta: SAAS_CONFIG.MANUAL_ORDER_TOKEN_COST,
-        });
-      }
+      await admin.rpc("increment_store_balances", {
+        p_store_id: ord.store_id,
+        p_escrow_delta: 0,
+        p_token_delta: SAAS_CONFIG.MANUAL_ORDER_TOKEN_COST,
+      });
     }
   }
 

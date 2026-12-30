@@ -1,5 +1,16 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
 import CustomerLinkInBio from "@/components/CustomerLinkInBio";
+import { buildStoreOpenGraphMetadata } from "@/lib/store-metadata";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  return buildStoreOpenGraphMetadata(slug);
+}
 
 async function ShortStoreLinkContent({
   params,

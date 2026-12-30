@@ -17,7 +17,7 @@ export async function GET(
   const { data: store, error } = await admin
     .from("stores")
     .select(
-      "id, name, slug, whatsapp, address, maps_url, delivery_fee, free_delivery_min, plan, account_status"
+      "id, name, slug, whatsapp, address, maps_url, delivery_fee, free_delivery_min, plan, account_status, open_hour, close_hour, is_open_override, pickup_schedules"
     )
     .eq("slug", slug.toLowerCase())
     .maybeSingle();

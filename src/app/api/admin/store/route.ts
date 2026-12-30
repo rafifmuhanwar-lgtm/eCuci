@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getAuthenticatedOwnerStore } from "@/lib/supabase/owner-auth";
+import { ACTIVE_STORE_COOKIE, getAuthenticatedOwnerStore } from "@/lib/supabase/owner-auth";
 import { getStoreBalanceBreakdown } from "@/lib/settlement-balance";
 import { notifyMasterTelegram } from "@/lib/telegram";
 
@@ -12,6 +12,7 @@ export async function GET() {
   if (!ctx.store) {
     return NextResponse.json({
       store: null,
+      stores: [],
       orders: [],
       customers: [],
       services: [],
@@ -68,6 +69,7 @@ export async function GET() {
 
   return NextResponse.json({
     store: ctx.store,
+    stores: ctx.stores,
     orders: visibleOrders,
     customers: customers ?? [],
     services: services ?? [],
@@ -84,14 +86,13 @@ export async function POST(request: Request) {
   if (!ctx) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (ctx.store) {
+  const body = await request.json();
+  if (ctx.store && !body.create_branch) {
     return NextResponse.json(
       { error: "Toko sudah dibuat." },
       { status: 400 }
     );
   }
-
-  const body = await request.json();
   const name = String(body.name ?? "").trim();
   const rawSlug = String(body.slug ?? "").trim();
   const slug = rawSlug
@@ -197,10 +198,17 @@ export async function POST(request: Request) {
   ]);
 
   await notifyMasterTelegram(
-    `🏪 <b>Toko Laundry Baru Terdaftar!</b>\n• Nama: <b>${store.name}</b>\n• Slug: /${store.slug}\n• Owner: ${store.owner_email ?? "-"}\n• WA: ${store.whatsapp}\n• Status: <b>${initialStatus}</b>`
+    `🏪 <b>${body.create_branch ? "Cabang Laundry Baru" : "Toko Laundry Baru Terdaftar"}!</b>\n• Nama: <b>${store.name}</b>\n• Slug: /${store.slug}\n• Owner: ${store.owner_email ?? "-"}\n• WA: ${store.whatsapp}\n• Status: <b>${initialStatus}</b>`
   );
 
-  return NextResponse.json({ store });
+  const res = NextResponse.json({ store });
+  res.cookies.set(ACTIVE_STORE_COOKIE, store.id, {
+    path: "/",
+    httpOnly: true,
+    sameSite: "lax",
+    maxAge: 60 * 60 * 24 * 365,
+  });
+  return res;
 }
 
 export async function PATCH(request: Request) {
@@ -210,6 +218,22 @@ export async function PATCH(request: Request) {
   }
 
   const body = await request.json();
+
+  if (body.switch_store_id) {
+    const target = ctx.stores.find((s) => s.id === String(body.switch_store_id));
+    if (!target) {
+      return NextResponse.json({ error: "Cabang tidak ditemukan." }, { status: 404 });
+    }
+    const res = NextResponse.json({ ok: true, store: target });
+    res.cookies.set(ACTIVE_STORE_COOKIE, target.id, {
+      path: "/",
+      httpOnly: true,
+      sameSite: "lax",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+    return res;
+  }
+
   const updates: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
   };
@@ -236,6 +260,20 @@ export async function PATCH(request: Request) {
   if (body.payout_account_name !== undefined)
     updates.payout_account_name =
       String(body.payout_account_name).trim() || null;
+  if (body.open_hour !== undefined)
+    updates.open_hour = String(body.open_hour).trim() || "08:00";
+  if (body.close_hour !== undefined)
+    updates.close_hour = String(body.close_hour).trim() || "21:00";
+  if (body.is_open_override !== undefined)
+    updates.is_open_override =
+      body.is_open_override === null ? null : Boolean(body.is_open_override);
+  if (Array.isArray(body.pickup_schedules)) {
+    const cleaned = body.pickup_schedules
+      .map((s: unknown) => String(s ?? "").trim())
+      .filter(Boolean);
+    updates.pickup_schedules =
+      cleaned.length > 0 ? cleaned : ["Secepatnya (Hari Ini)"];
+  }
 
   if (body.slug) {
     const cleanSlug = String(body.slug)

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminSupabase } from "@/lib/supabase/admin";
-import { isValidIndoPhone, normalizePhone } from "@/lib/types";
+import { SAAS_CONFIG, isValidIndoPhone, normalizePhone } from "@/lib/types";
 import { getStoreNtfyTopic, sendNtfyNotification } from "@/lib/ntfy";
 import { sendTelegramMessage } from "@/lib/telegram";
 
@@ -56,6 +56,7 @@ export async function POST(request: Request) {
       : "cash";
   const pickupSchedule = String(body.pickup_schedule ?? "Secepatnya").trim();
   const landmark = String(body.landmark ?? "").trim();
+  const promoCode = body.promo_code ? String(body.promo_code).trim().toUpperCase() : null;
 
   if (!storeId || !isValidIndoPhone(phone) || !name) {
     return NextResponse.json(
@@ -105,6 +106,29 @@ export async function POST(request: Request) {
           "Sistem sedang dalam pemeliharaan sementara.",
       },
       { status: 503 }
+    );
+  }
+
+  const { data: storeMeta } = await admin
+    .from("stores")
+    .select("id, name, slug, token_points, telegram_chat_id")
+    .eq("id", storeId)
+    .maybeSingle();
+
+  if (!storeMeta) {
+    return NextResponse.json(
+      { error: "Toko laundry tidak ditemukan." },
+      { status: 404 }
+    );
+  }
+
+  if ((storeMeta.token_points ?? 0) < SAAS_CONFIG.MANUAL_ORDER_TOKEN_COST) {
+    return NextResponse.json(
+      {
+        error:
+          "Toko belum bisa menerima pesanan online karena kuota token poin toko sedang habis. Silakan hubungi pemilik laundry via WhatsApp.",
+      },
+      { status: 402 }
     );
   }
 
@@ -264,6 +288,53 @@ export async function POST(request: Request) {
     .filter(Boolean)
     .join(" • ");
 
+  let appliedPromoCode: string | null = null;
+  let appliedDiscountAmount = 0;
+
+  if (promoCode) {
+    const { data: promo } = await admin
+      .from("promos")
+      .select("*")
+      .eq("store_id", storeId)
+      .eq("code", promoCode)
+      .eq("is_active", true)
+      .maybeSingle();
+
+    const notExpired =
+      !promo?.expires_at || new Date(promo.expires_at).getTime() >= Date.now();
+    const withinLimit =
+      !promo?.usage_limit || promo.used_count < promo.usage_limit;
+
+    if (promo && notExpired && withinLimit) {
+      appliedPromoCode = promo.code;
+      if (isWeightConfirmed && finalTotalPrice > 0) {
+        if (finalTotalPrice >= (promo.min_order ?? 0)) {
+          if (promo.discount_type === "percent") {
+            appliedDiscountAmount = Math.round(
+              (finalTotalPrice * promo.discount_value) / 100
+            );
+            if (promo.max_discount > 0) {
+              appliedDiscountAmount = Math.min(
+                appliedDiscountAmount,
+                promo.max_discount
+              );
+            }
+          } else {
+            appliedDiscountAmount = Math.min(
+              finalTotalPrice,
+              promo.discount_value
+            );
+          }
+          finalTotalPrice = Math.max(0, finalTotalPrice - appliedDiscountAmount);
+        }
+      }
+      await admin
+        .from("promos")
+        .update({ used_count: (promo.used_count ?? 0) + 1 })
+        .eq("id", promo.id);
+    }
+  }
+
   let finalPayMethod: "cash" | "qris_escrow" | "deposit" = "cash";
   let finalPayStatus: "unpaid" | "paid" = "unpaid";
   let finalPaidAmount = 0;
@@ -319,6 +390,9 @@ export async function POST(request: Request) {
       payment_status: finalPayStatus,
       payment_method: finalPayMethod,
       is_weight_confirmed: isWeightConfirmed,
+      ...(appliedPromoCode
+        ? { promo_code: appliedPromoCode, discount_amount: appliedDiscountAmount }
+        : {}),
       notes: fullNotes || null,
     })
     .select("*")
@@ -326,6 +400,64 @@ export async function POST(request: Request) {
 
   if (orderError) {
     return NextResponse.json({ error: orderError.message }, { status: 500 });
+  }
+
+  // Potong 2 token poin pemilik laundry secara atomic (berlaku untuk order Link-in-Bio juga)
+  let nextTokens = Math.max(
+    0,
+    (storeMeta.token_points ?? 0) - SAAS_CONFIG.MANUAL_ORDER_TOKEN_COST
+  );
+  const { data: rpcRemaining, error: rpcErr } = await admin.rpc(
+    "deduct_manual_order_tokens",
+    {
+      p_store_id: storeId,
+      p_cost: SAAS_CONFIG.MANUAL_ORDER_TOKEN_COST,
+    }
+  );
+  if (!rpcErr && typeof rpcRemaining === "number") {
+    if (rpcRemaining < 0) {
+      await admin.from("orders").delete().eq("id", order.id);
+      return NextResponse.json(
+        {
+          error:
+            "Kuota token poin toko tidak mencukupi. Silakan hubungi pemilik laundry via WhatsApp.",
+        },
+        { status: 402 }
+      );
+    }
+    nextTokens = rpcRemaining;
+  } else if (rpcErr) {
+    await admin
+      .from("stores")
+      .update({
+        token_points: nextTokens,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", storeId);
+  }
+
+  if (nextTokens < 10 && storeMeta.slug) {
+    await sendNtfyNotification({
+      topic: getStoreNtfyTopic(storeId, storeMeta.slug),
+      title: `Token Poin Menipis — ${storeMeta.name}`,
+      message:
+        nextTokens === 0
+          ? "Token Poin toko habis (0 poin). Pesanan baru sementara tertahan sampai isi ulang."
+          : `Sisa Token Poin tinggal ${nextTokens} poin. Segera isi ulang di menu Token & Keuangan.`,
+      priority: "high",
+    });
+  }
+
+  if (finalPayMethod === "deposit" && updatedDepositBalance !== undefined) {
+    await admin.from("deposit_mutations").insert({
+      store_id: storeId,
+      customer_id: customer.id,
+      order_id: order.id,
+      type: "deduct",
+      amount: finalTotalPrice,
+      balance_after: updatedDepositBalance,
+      notes: `Pembayaran Order Online ${orderCode}`,
+    });
   }
 
   // Kirim notifikasi Telegram & ntfy ke pemilik toko

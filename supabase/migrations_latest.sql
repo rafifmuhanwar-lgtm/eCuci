@@ -129,3 +129,121 @@ begin
   return v_remaining;
 end;
 $$;
+
+-- 5. Jam Buka Toko (#10) & Foto QC / Promo di Pesanan (#4, #8)
+alter table public.stores
+  add column if not exists open_hour text not null default '08:00',
+  add column if not exists close_hour text not null default '21:00',
+  add column if not exists is_open_override boolean;
+
+alter table public.orders
+  add column if not exists qc_photo_url text,
+  add column if not exists promo_code text,
+  add column if not exists discount_amount integer not null default 0;
+
+-- 6. Riwayat Mutasi Deposit Member (#7)
+create table if not exists public.deposit_mutations (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.stores(id) on delete cascade,
+  customer_id uuid not null references public.customers(id) on delete cascade,
+  order_id uuid references public.orders(id) on delete set null,
+  type text not null check (type in ('topup', 'deduct', 'refund')),
+  amount integer not null,
+  balance_after integer not null default 0,
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists deposit_mutations_customer_idx
+  on public.deposit_mutations (store_id, customer_id, created_at desc);
+
+alter table public.deposit_mutations enable row level security;
+drop policy if exists "Owner manages own deposit mutations" on public.deposit_mutations;
+create policy "Owner manages own deposit mutations"
+  on public.deposit_mutations for all
+  to authenticated
+  using (store_id in (select id from public.stores where owner_id = auth.uid()))
+  with check (store_id in (select id from public.stores where owner_id = auth.uid()));
+
+-- 7. Kode Promo & Diskon (#8)
+create table if not exists public.promos (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.stores(id) on delete cascade,
+  code text not null,
+  discount_type text not null check (discount_type in ('percent', 'fixed')),
+  discount_value integer not null check (discount_value > 0),
+  min_order integer not null default 0,
+  max_discount integer not null default 0,
+  usage_limit integer not null default 0,
+  used_count integer not null default 0,
+  is_active boolean not null default true,
+  expires_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (store_id, code)
+);
+
+create index if not exists promos_store_idx on public.promos (store_id, is_active);
+
+alter table public.promos enable row level security;
+drop policy if exists "Owner manages own promos" on public.promos;
+create policy "Owner manages own promos"
+  on public.promos for all
+  to authenticated
+  using (store_id in (select id from public.stores where owner_id = auth.uid()))
+  with check (store_id in (select id from public.stores where owner_id = auth.uid()));
+
+-- 8. Tutup Kasir Harian & Rekonsiliasi Shift (#5)
+create table if not exists public.cash_shifts (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.stores(id) on delete cascade,
+  opened_by text not null default 'Owner',
+  opening_cash integer not null default 0,
+  expected_cash integer not null default 0,
+  actual_cash integer,
+  difference integer,
+  status text not null default 'open' check (status in ('open', 'closed')),
+  notes text,
+  opened_at timestamptz not null default now(),
+  closed_at timestamptz
+);
+
+create index if not exists cash_shifts_store_idx on public.cash_shifts (store_id, opened_at desc);
+
+alter table public.cash_shifts enable row level security;
+drop policy if exists "Owner manages own cash shifts" on public.cash_shifts;
+create policy "Owner manages own cash shifts"
+  on public.cash_shifts for all
+  to authenticated
+  using (store_id in (select id from public.stores where owner_id = auth.uid()))
+  with check (store_id in (select id from public.stores where owner_id = auth.uid()));
+
+-- 9. Multi-Akun Pegawai: Kasir & Kurir (#6)
+create table if not exists public.store_staff (
+  id uuid primary key default gen_random_uuid(),
+  store_id uuid not null references public.stores(id) on delete cascade,
+  name text not null,
+  role text not null check (role in ('kasir', 'kurir')),
+  pin text not null,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists store_staff_store_idx on public.store_staff (store_id, is_active);
+
+alter table public.store_staff enable row level security;
+drop policy if exists "Owner manages own staff" on public.store_staff;
+create policy "Owner manages own staff"
+  on public.store_staff for all
+  to authenticated
+  using (store_id in (select id from public.stores where owner_id = auth.uid()))
+  with check (store_id in (select id from public.stores where owner_id = auth.uid()));
+
+-- 10. Slot Jadwal Antar Jemput Dinamis per Toko
+alter table public.stores
+  add column if not exists pickup_schedules text[] not null default array[
+    'Secepatnya (Hari Ini)',
+    'Pagi (08:00 - 11:00)',
+    'Siang (12:00 - 15:00)',
+    'Sore (16:00 - 19:00)'
+  ]::text[];
+$$;

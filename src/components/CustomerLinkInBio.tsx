@@ -53,6 +53,10 @@ interface PublicStoreInfo {
   maps_url?: string | null;
   delivery_fee?: number;
   free_delivery_min?: number;
+  open_hour?: string;
+  close_hour?: string;
+  is_open_override?: boolean | null;
+  pickup_schedules?: string[];
 }
 
 export default function CustomerLinkInBio({ slug }: { slug: string }) {
@@ -88,7 +92,8 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
     { service_id: string; quantity: number }[]
   >([]);
   const [pickupType, setPickupType] = useState<PickupType>("pickup_delivery");
-  const [pickupSchedule, setPickupSchedule] = useState<string>("Secepatnya");
+  const [pickupSchedule, setPickupSchedule] = useState<string>("Secepatnya (Hari Ini)");
+  const [serviceSearch, setServiceSearch] = useState("");
   const [orderName, setOrderName] = useState("");
   const [orderPhone, setOrderPhone] = useState("");
   const [orderAddress, setOrderAddress] = useState("");
@@ -97,6 +102,13 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
   const [orderPayMethod, setOrderPayMethod] = useState<
     "cash" | "qris_escrow" | "deposit"
   >("cash");
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    discount_amount: number;
+  } | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [checkingPromo, setCheckingPromo] = useState(false);
   const [submittingOrder, setSubmittingOrder] = useState(false);
 
   const profileCacheKey = `ecuci_profile_${slug}`;
@@ -119,6 +131,12 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
         const res = await r.json();
         if (!active) return;
         setStore(res.store);
+        if (
+          Array.isArray(res.store?.pickup_schedules) &&
+          res.store.pickup_schedules.length > 0
+        ) {
+          setPickupSchedule(res.store.pickup_schedules[0]);
+        }
         const svcs: ServiceItem[] = res.services ?? [];
         setServices(svcs);
         if (svcs[0]) {
@@ -404,6 +422,7 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
           unit: selectedService.unit,
           pickup_type: pickupType,
           payment_method: hasKgInCart ? "cash" : orderPayMethod,
+          ...(appliedPromo ? { promo_code: appliedPromo.code } : {}),
         }),
       });
       const data = await res.json();
@@ -648,11 +667,37 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                       ? `${profile.phone} • ${profile.address}`
                       : store.address}
                   </p>
-                  {profile && (
-                    <span className="inline-flex items-center gap-1 mt-1.5 px-2.5 py-0.5 rounded-full bg-white border border-[#1D243B] text-[10px] font-bold text-[#3D2C8D]">
-                      Saldo Deposit: {formatRupiah(profile.deposit_balance ?? 0)}
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                    {(() => {
+                      const openH = store.open_hour ?? "08:00";
+                      const closeH = store.close_hour ?? "21:00";
+                      const now = new Date();
+                      const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(
+                        now.getMinutes()
+                      ).padStart(2, "0")}`;
+                      const isOpen =
+                        store.is_open_override !== undefined &&
+                        store.is_open_override !== null
+                          ? store.is_open_override
+                          : hhmm >= openH && hhmm <= closeH;
+                      return (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            isOpen
+                              ? "bg-[#D9F4EE] border-[#136A5B] text-[#136A5B]"
+                              : "bg-[#FEE2E2] border-[#991B1B] text-[#991B1B]"
+                          }`}
+                        >
+                          {isOpen ? "Buka" : "Tutup"} • {openH}–{closeH}
+                        </span>
+                      );
+                    })()}
+                    {profile && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-[#1D243B] text-[10px] font-bold text-[#3D2C8D]">
+                        Saldo Deposit: {formatRupiah(profile.deposit_balance ?? 0)}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -682,40 +727,6 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                   </button>
                 </div>
                 <WashingMachineHeroIllustration />
-              </section>
-
-              <section className="space-y-2.5 pt-1">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-display text-base font-bold text-[#1D243B]">
-                    Layanan Kami
-                  </h3>
-                  <span className="text-[11px] font-semibold text-[#188B77]">
-                    Tap untuk pesan
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  {services.map((svc) => (
-                    <button
-                      key={svc.id}
-                      type="button"
-                      onClick={() => openOrderWithService(svc.id)}
-                      className="text-left bg-white rounded-2xl p-3.5 clean-card hover:border-[#1D243B] transition-all flex items-center gap-3 group"
-                    >
-                      <ServiceFlatIcon iconKey={svc.icon_key} />
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-[#1D243B] leading-snug group-hover:text-[#188B77] transition-colors">
-                          {svc.name}
-                        </p>
-                        <p className="text-[11px] text-[#5C6970] mt-0.5 truncate">
-                          {svc.subtitle}
-                        </p>
-                        <p className="text-[10px] font-semibold text-[#187A69] mt-0.5">
-                          Est. {svc.estimated_duration ?? "2 Hari"}
-                        </p>
-                      </div>
-                    </button>
-                  ))}
-                </div>
               </section>
 
               <section className="space-y-2.5 pt-1">
@@ -854,8 +865,27 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                       {resolvedCart.length} dipilih
                     </span>
                   </div>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[#5C6970] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Cari layanan (misal: kiloan, express, selimut)..."
+                      value={serviceSearch}
+                      onChange={(e) => setServiceSearch(e.target.value)}
+                      className="w-full pl-8 pr-3 py-2 rounded-xl bg-white border border-[#CFE0D9] text-xs font-semibold text-[#1D243B] focus:border-[#1D243B] focus:outline-none"
+                    />
+                  </div>
                   <div className="grid grid-cols-2 gap-2.5">
-                    {services.map((svc) => {
+                    {services
+                      .filter((svc) => {
+                        const q = serviceSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          svc.name.toLowerCase().includes(q) ||
+                          svc.subtitle.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((svc) => {
                       const active = resolvedCart.some(
                         (x) => x.service.id === svc.id
                       );
@@ -1105,16 +1135,21 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                       onChange={(e) => setPickupSchedule(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-xs font-semibold focus:border-[#1D243B] focus:outline-none"
                     >
-                      <option value="Secepatnya">Secepatnya (Hari Ini)</option>
-                      <option value="Pagi (08:00 - 11:00)">
-                        Pagi (08:00 - 11:00)
-                      </option>
-                      <option value="Siang (12:00 - 15:00)">
-                        Siang (12:00 - 15:00)
-                      </option>
-                      <option value="Sore (16:00 - 19:00)">
-                        Sore (16:00 - 19:00)
-                      </option>
+                      {(
+                        store.pickup_schedules &&
+                        store.pickup_schedules.length > 0
+                          ? store.pickup_schedules
+                          : [
+                              "Secepatnya (Hari Ini)",
+                              "Pagi (08:00 - 11:00)",
+                              "Siang (12:00 - 15:00)",
+                              "Sore (16:00 - 19:00)",
+                            ]
+                      ).map((slot) => (
+                        <option key={slot} value={slot}>
+                          {slot}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
@@ -1188,6 +1223,83 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                   )}
                 </div>
 
+                {/* 5. Kode Promo (Opsional) */}
+                <div className="bg-white rounded-2xl p-4 clean-card space-y-2">
+                  <label className="block text-xs font-bold text-[#1D243B]">
+                    Kode Promo / Diskon (Opsional)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="Masukkan kode promo..."
+                      value={promoInput}
+                      onChange={(e) => {
+                        setPromoInput(e.target.value.toUpperCase());
+                        setPromoError(null);
+                      }}
+                      className="flex-1 px-3.5 py-2 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-xs font-bold uppercase focus:border-[#1D243B] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={checkingPromo || !promoInput.trim()}
+                      onClick={async () => {
+                        if (!store || !promoInput.trim()) return;
+                        setCheckingPromo(true);
+                        setPromoError(null);
+                        try {
+                          const res = await fetch(
+                            `/api/promos/validate?storeId=${encodeURIComponent(
+                              store.id
+                            )}&code=${encodeURIComponent(
+                              promoInput.trim()
+                            )}&subtotal=${fixedItemTotal}`
+                          );
+                          const data = await res.json();
+                          if (!res.ok) {
+                            setAppliedPromo(null);
+                            setPromoError(data.error ?? "Kode promo tidak valid.");
+                          } else {
+                            setAppliedPromo({
+                              code: data.promo.code,
+                              discount_amount: data.discount_amount ?? 0,
+                            });
+                          }
+                        } finally {
+                          setCheckingPromo(false);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-[#187A69] text-white text-xs font-bold disabled:opacity-50"
+                    >
+                      {checkingPromo ? "Cek..." : "Pakai"}
+                    </button>
+                  </div>
+                  {promoError && (
+                    <p className="text-[11px] font-semibold text-red-600">
+                      {promoError}
+                    </p>
+                  )}
+                  {appliedPromo && (
+                    <div className="flex items-center justify-between text-[11px] font-bold text-[#136A5B] bg-[#D9F4EE] px-3 py-1.5 rounded-xl">
+                      <span>
+                        Promo {appliedPromo.code} aktif!{" "}
+                        {appliedPromo.discount_amount > 0
+                          ? `Hemat ${formatRupiah(appliedPromo.discount_amount)}`
+                          : "Diterapkan setelah ditimbang"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAppliedPromo(null);
+                          setPromoInput("");
+                        }}
+                        className="underline text-[#991B1B]"
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 <div className="bg-[#FFF3B0] rounded-2xl p-4 doobi-card flex items-center justify-between gap-3">
                   <div>
                     {hasKgInCart ? (
@@ -1208,10 +1320,17 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                           Total Biaya ({resolvedCart.length} layanan)
                         </p>
                         <p className="font-display text-lg font-bold text-[#1D243B]">
-                          {formatRupiah(fixedItemTotal)}
+                          {formatRupiah(
+                            Math.max(
+                              0,
+                              fixedItemTotal - (appliedPromo?.discount_amount ?? 0)
+                            )
+                          )}
                         </p>
                         <p className="text-[10px] text-[#5A5330]">
-                          Harga pasti • Bisa langsung bayar QRIS
+                          {appliedPromo
+                            ? `Sudah dipotong promo ${appliedPromo.code}`
+                            : "Harga pasti • Bisa langsung bayar QRIS"}
                         </p>
                       </>
                     )}
