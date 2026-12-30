@@ -23,41 +23,54 @@ export function sendNtfyNotification(params: {
   const topic = params.topic.trim();
   if (!topic) return Promise.resolve(false);
 
-  const body = params.message;
-  const headers: Record<string, string | number> = {
-    "Content-Type": "text/plain; charset=utf-8",
-    "Content-Length": Buffer.byteLength(body),
-    Title: params.title,
-    Priority: params.priority ?? "high",
-    Tags: "bell,shirt",
+  const priorityNum =
+    params.priority === "urgent" ? 5 : params.priority === "default" ? 3 : 4;
+
+  const payload: Record<string, unknown> = {
+    topic,
+    title: params.title,
+    message: params.message,
+    priority: priorityNum,
+    tags: ["bell", "shirt"],
   };
 
   if (params.clickUrl) {
-    headers.Click = params.clickUrl;
+    payload.click = params.clickUrl;
   }
 
+  const body = JSON.stringify(payload);
+
   return new Promise((resolve) => {
-    const req = https.request(
-      `https://ntfy.sh/${encodeURIComponent(topic)}`,
-      {
-        method: "POST",
-        family: 4,
-        timeout: 6000,
-        headers,
-      },
-      (res) => {
-        res.resume();
-        resolve((res.statusCode ?? 500) >= 200 && (res.statusCode ?? 500) < 300);
-      }
-    );
+    try {
+      const req = https.request(
+        "https://ntfy.sh",
+        {
+          method: "POST",
+          family: 4,
+          timeout: 8000,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Content-Length": Buffer.byteLength(body),
+          },
+        },
+        (res) => {
+          res.resume();
+          resolve(
+            (res.statusCode ?? 500) >= 200 && (res.statusCode ?? 500) < 300
+          );
+        }
+      );
 
-    req.on("timeout", () => {
-      req.destroy();
+      req.on("timeout", () => {
+        req.destroy();
+        resolve(false);
+      });
+      req.on("error", () => resolve(false));
+
+      req.write(body);
+      req.end();
+    } catch {
       resolve(false);
-    });
-    req.on("error", () => resolve(false));
-
-    req.write(body);
-    req.end();
+    }
   });
 }
