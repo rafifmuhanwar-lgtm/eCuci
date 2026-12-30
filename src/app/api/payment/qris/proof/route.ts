@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminSupabase } from "@/lib/supabase/admin";
+import { getStoreNtfyTopic, sendNtfyNotification } from "@/lib/ntfy";
 import { notifyMasterTelegram, sendTelegramPhoto } from "@/lib/telegram";
 import { formatRupiah } from "@/lib/types";
 
@@ -105,6 +106,20 @@ export async function POST(request: Request) {
     );
   } else {
     await notifyMasterTelegram(caption, replyMarkup);
+  }
+
+  if (intent.intent_type === "order" && store?.slug) {
+    await sendNtfyNotification({
+      topic: getStoreNtfyTopic(intent.store_id, store.slug),
+      title:
+        action === "proof"
+          ? `Bukti Transfer QRIS — ${store.name}`
+          : `Konfirmasi Bayar QRIS — ${store.name}`,
+      message: `${berita} sebesar ${formatRupiah(
+        intent.total_amount
+      )} sedang menunggu pengecekan.${note ? ` Catatan: ${note}` : ""}`,
+      priority: "high",
+    });
   }
 
   return NextResponse.json({ ok: true });

@@ -250,6 +250,15 @@ export default function OwnerDashboard({
   const [walkAddress, setWalkAddress] = useState("");
   const [walkServiceId, setWalkServiceId] = useState("");
   const [walkQty, setWalkQty] = useState("3");
+  const [walkItems, setWalkItems] = useState<
+    {
+      service_id: string;
+      name: string;
+      price: number;
+      unit: "kg" | "item" | "paket";
+      qty: string;
+    }[]
+  >([]);
   const [walkPickup, setWalkPickup] = useState<PickupType>("drop_off");
   const [walkPayOption, setWalkPayOption] = useState<"paid" | "dp" | "unpaid">(
     "unpaid"
@@ -685,10 +694,30 @@ export default function OwnerDashboard({
   }, [services, serviceSearch]);
 
   const walkTotal = useMemo(() => {
-    const svc = services.find((s) => s.id === walkServiceId) ?? services[0];
-    if (!svc) return 0;
-    const qty = Math.max(0.1, parseDecimalQty(walkQty, 0));
-    const subtotal = Math.round(svc.price * qty);
+    const activeItems =
+      walkItems.length > 0
+        ? walkItems
+        : (() => {
+            const svc =
+              services.find((s) => s.id === walkServiceId) ?? services[0];
+            return svc
+              ? [
+                  {
+                    service_id: svc.id,
+                    name: svc.name,
+                    price: svc.price,
+                    unit: svc.unit,
+                    qty: walkQty,
+                  },
+                ]
+              : [];
+          })();
+    if (activeItems.length === 0) return 0;
+    const subtotal = activeItems.reduce(
+      (sum, it) =>
+        sum + Math.round(it.price * Math.max(0.1, parseDecimalQty(it.qty, 0))),
+      0
+    );
     const fee = store?.delivery_fee ?? 0;
     const freeMin = store?.free_delivery_min ?? 0;
     const applyDelivery =
@@ -696,12 +725,13 @@ export default function OwnerDashboard({
       fee > 0 &&
       !(freeMin > 0 && subtotal >= freeMin);
     return subtotal + (applyDelivery ? fee : 0);
-  }, [services, walkServiceId, walkQty, walkPickup, store]);
+  }, [services, walkItems, walkServiceId, walkQty, walkPickup, store]);
 
   const openCreateOrderPage = () => {
     setWalkStep(1);
     setCustSearch("");
     setServiceSearch("");
+    setWalkItems([]);
     setActiveTab("buat_pesanan");
   };
 
@@ -725,8 +755,28 @@ export default function OwnerDashboard({
   const handleCreateWalkInOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     const svc = services.find((s) => s.id === walkServiceId) ?? services[0];
-    if (!svc) return;
-    const qty = Math.max(0.1, parseDecimalQty(walkQty, 1));
+    const itemsToSend =
+      walkItems.length > 0
+        ? walkItems.map((it) => ({
+            service_id: it.service_id,
+            service_name: it.name,
+            quantity: Math.max(0.1, parseDecimalQty(it.qty, 1)),
+            unit: it.unit,
+            price: it.price,
+          }))
+        : svc
+        ? [
+            {
+              service_id: svc.id,
+              service_name: svc.name,
+              quantity: Math.max(0.1, parseDecimalQty(walkQty, 1)),
+              unit: svc.unit,
+              price: svc.price,
+            },
+          ]
+        : [];
+    if (itemsToSend.length === 0) return;
+
     const dpVal =
       walkPayOption === "dp"
         ? Math.min(walkTotal, Math.max(1000, Math.round(Number(walkDpAmount) || 0)))
@@ -741,10 +791,11 @@ export default function OwnerDashboard({
           customer_name: walkName.trim(),
           customer_phone: walkPhone.trim(),
           customer_address: walkAddress.trim(),
-          service_id: svc.id,
-          service_name: svc.name,
-          quantity: qty,
-          unit: svc.unit,
+          items: itemsToSend,
+          service_id: itemsToSend[0].service_id,
+          service_name: itemsToSend[0].service_name,
+          quantity: itemsToSend[0].quantity,
+          unit: itemsToSend[0].unit,
           total_price: walkTotal,
           pickup_type: walkPickup,
           payment_option: walkPayOption,
@@ -794,6 +845,7 @@ export default function OwnerDashboard({
       setWalkPhone("");
       setWalkAddress("");
       setWalkQty("3");
+      setWalkItems([]);
       setWalkPayOption("unpaid");
       setWalkDpAmount("10000");
       setWalkPayMethod("cash");
@@ -2482,43 +2534,80 @@ export default function OwnerDashboard({
                     />
                   </div>
 
+                  {walkItems.length > 0 && (
+                    <div className="bg-[#FFF3B0] rounded-2xl px-4 py-2.5 border border-[#1D243B] flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-[#1D243B]">
+                        {walkItems.length} layanan sudah dipilih
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setWalkStep(3)}
+                        className="px-3 py-1 rounded-full bg-[#187A69] text-white font-bold text-[11px]"
+                      >
+                        Lanjut Atur Detail →
+                      </button>
+                    </div>
+                  )}
+
                   {/* Feed Layanan Vertikal */}
                   <div className="space-y-2.5">
-                    {matchingServices.map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => {
-                          setWalkServiceId(s.id);
-                          setWalkQty("1");
-                          setWalkStep(3);
-                        }}
-                        className="w-full text-left bg-white hover:bg-[#FFF3B0] rounded-2xl p-3.5 doobi-card-sm flex items-center justify-between gap-3 transition-colors group"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <ServiceFlatIcon iconKey={s.icon_key} />
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-[#1D243B] truncate">
-                              {s.name}
-                            </p>
-                            <p className="text-xs text-[#5C6970] mt-0.5">
-                              {formatRupiah(s.price)} / {s.unit}
-                            </p>
+                    {matchingServices.map((s) => {
+                      const alreadyIn = walkItems.some(
+                        (it) => it.service_id === s.id
+                      );
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => {
+                            setWalkServiceId(s.id);
+                            setWalkItems((prev) =>
+                              prev.some((it) => it.service_id === s.id)
+                                ? prev
+                                : [
+                                    ...prev,
+                                    {
+                                      service_id: s.id,
+                                      name: s.name,
+                                      price: s.price,
+                                      unit: s.unit,
+                                      qty: s.unit === "kg" ? "3" : "1",
+                                    },
+                                  ]
+                            );
+                            setWalkStep(3);
+                          }}
+                          className={`w-full text-left rounded-2xl p-3.5 doobi-card-sm flex items-center justify-between gap-3 transition-colors group ${
+                            alreadyIn
+                              ? "bg-[#FFF3B0]"
+                              : "bg-white hover:bg-[#FFF3B0]"
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <ServiceFlatIcon iconKey={s.icon_key} />
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-[#1D243B] truncate">
+                                {s.name}
+                              </p>
+                              <p className="text-xs text-[#5C6970] mt-0.5">
+                                {formatRupiah(s.price)} / {s.unit}
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                        <span className="px-3 py-1 rounded-full bg-[#D9F4EE] border border-[#1D243B] text-[11px] font-bold text-[#1D243B] shrink-0">
-                          Atur →
-                        </span>
-                      </button>
-                    ))}
+                          <span className="px-3 py-1 rounded-full bg-[#D9F4EE] border border-[#1D243B] text-[11px] font-bold text-[#1D243B] shrink-0">
+                            {alreadyIn ? "Dipilih ✓" : "+ Pilih"}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
               {walkStep === 3 && (
                 <form onSubmit={handleCreateWalkInOrder} className="space-y-3">
-                  {/* Ringkasan Pelanggan + Layanan Terpilih */}
-                  <div className="bg-[#D9F4EE] rounded-2xl p-4 border-[1.5px] border-[#1D243B] space-y-2">
+                  {/* Ringkasan Pelanggan + Daftar Layanan Terpilih */}
+                  <div className="bg-[#D9F4EE] rounded-2xl p-4 border-[1.5px] border-[#1D243B] space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-[#1D243B] truncate">
@@ -2531,79 +2620,159 @@ export default function OwnerDashboard({
                       <button
                         type="button"
                         onClick={() => setWalkStep(2)}
-                        className="text-[11px] font-bold text-[#1D243B] underline shrink-0"
+                        className="px-2.5 py-1 rounded-full bg-white border border-[#1D243B] text-[11px] font-bold text-[#1D243B] shrink-0"
                       >
-                        Ganti Layanan
+                        + Tambah Layanan
                       </button>
                     </div>
-                    {(() => {
-                      const chosen =
-                        services.find((s) => s.id === walkServiceId) ??
-                        services[0];
-                      return chosen ? (
-                        <div className="bg-white rounded-xl px-3 py-2 border border-[#1D243B] flex items-center justify-between text-xs">
-                          <span className="font-bold text-[#1D243B]">
-                            {chosen.name}
-                          </span>
-                          <span className="font-bold text-[#187A69]">
-                            {formatRupiah(chosen.price)}/{chosen.unit}
-                          </span>
-                        </div>
-                      ) : null;
-                    })()}
+
+                    <div className="space-y-2">
+                      {(walkItems.length > 0
+                        ? walkItems
+                        : (() => {
+                            const chosen =
+                              services.find((s) => s.id === walkServiceId) ??
+                              services[0];
+                            return chosen
+                              ? [
+                                  {
+                                    service_id: chosen.id,
+                                    name: chosen.name,
+                                    price: chosen.price,
+                                    unit: chosen.unit,
+                                    qty: walkQty,
+                                  },
+                                ]
+                              : [];
+                          })()
+                      ).map((item) => {
+                        const qtyNum = Math.max(
+                          0.1,
+                          parseDecimalQty(item.qty, 0)
+                        );
+                        const itemSub = Math.round(item.price * qtyNum);
+                        return (
+                          <div
+                            key={item.service_id}
+                            className="bg-white rounded-xl p-3 border border-[#1D243B] space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <div className="min-w-0">
+                                <p className="font-bold text-[#1D243B] truncate">
+                                  {item.name}
+                                </p>
+                                <p className="text-[10px] text-[#5C6970]">
+                                  {formatRupiah(item.price)}/{item.unit} •
+                                  Subtotal:{" "}
+                                  <strong className="text-[#187A69]">
+                                    {formatRupiah(itemSub)}
+                                  </strong>
+                                </p>
+                              </div>
+                              {walkItems.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setWalkItems((prev) =>
+                                      prev.filter(
+                                        (x) => x.service_id !== item.service_id
+                                      )
+                                    )
+                                  }
+                                  title="Hapus layanan"
+                                  className="p-1 rounded-lg bg-[#FEE2E2] text-[#991B1B] border border-[#1D243B] shrink-0"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-[#5C6970]">
+                                Berat / Jumlah ({item.unit})
+                              </span>
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = String(
+                                      Math.max(
+                                        0.5,
+                                        Math.round((qtyNum - 0.5) * 100) / 100
+                                      )
+                                    );
+                                    if (walkItems.length > 0) {
+                                      setWalkItems((prev) =>
+                                        prev.map((x) =>
+                                          x.service_id === item.service_id
+                                            ? { ...x, qty: next }
+                                            : x
+                                        )
+                                      );
+                                    } else {
+                                      setWalkQty(next);
+                                    }
+                                  }}
+                                  className="w-7 h-7 rounded-full bg-[#F8FCFA] border border-[#1D243B] flex items-center justify-center"
+                                >
+                                  <Minus className="w-3 h-3" />
+                                </button>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  placeholder="0,5"
+                                  value={item.qty}
+                                  onChange={(e) => {
+                                    const next = sanitizeDecimalInput(
+                                      e.target.value
+                                    );
+                                    if (walkItems.length > 0) {
+                                      setWalkItems((prev) =>
+                                        prev.map((x) =>
+                                          x.service_id === item.service_id
+                                            ? { ...x, qty: next }
+                                            : x
+                                        )
+                                      );
+                                    } else {
+                                      setWalkQty(next);
+                                    }
+                                  }}
+                                  required
+                                  className="w-16 px-2 py-1 rounded-xl bg-[#F8FCFA] border border-[#1D243B] text-xs font-bold text-center focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = String(
+                                      Math.round((qtyNum + 1) * 100) / 100
+                                    );
+                                    if (walkItems.length > 0) {
+                                      setWalkItems((prev) =>
+                                        prev.map((x) =>
+                                          x.service_id === item.service_id
+                                            ? { ...x, qty: next }
+                                            : x
+                                        )
+                                      );
+                                    } else {
+                                      setWalkQty(next);
+                                    }
+                                  }}
+                                  className="w-7 h-7 rounded-full bg-[#7CE0CE] border border-[#1D243B] flex items-center justify-center"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
 
-                  {/* Atur Berat / Qty, Metode, & Status Bayar */}
+                  {/* Metode Penyerahan & Status Bayar */}
                   <div className="bg-white rounded-2xl p-4 clean-card space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[#1D243B]">
-                        Berat / Jumlah
-                      </span>
-                      <div className="inline-flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setWalkQty((q) =>
-                              String(
-                                Math.max(
-                                  0.5,
-                                  Math.round((parseDecimalQty(q, 1) - 0.5) * 100) /
-                                    100
-                                )
-                              )
-                            )
-                          }
-                          className="w-8 h-8 rounded-full bg-[#F8FCFA] border border-[#1D243B] flex items-center justify-center"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          placeholder="0,5"
-                          value={walkQty}
-                          onChange={(e) =>
-                            setWalkQty(sanitizeDecimalInput(e.target.value))
-                          }
-                          required
-                          className="w-20 px-2 py-1.5 rounded-xl bg-[#F8FCFA] border border-[#1D243B] text-sm font-bold text-center focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setWalkQty((q) =>
-                              String(
-                                Math.round((parseDecimalQty(q, 0) + 1) * 100) /
-                                  100
-                              )
-                            )
-                          }
-                          className="w-8 h-8 rounded-full bg-[#7CE0CE] border border-[#1D243B] flex items-center justify-center"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
 
                     <div className="grid grid-cols-2 gap-2">
                       <button

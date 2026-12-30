@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedOwnerStore } from "@/lib/supabase/owner-auth";
+import { getStoreNtfyTopic, sendNtfyNotification } from "@/lib/ntfy";
 import { SAAS_CONFIG, normalizePhone } from "@/lib/types";
 
 export async function POST(request: Request) {
@@ -24,15 +25,70 @@ export async function POST(request: Request) {
   const rawPhone = String(body.customer_phone ?? "").trim();
   const phone = rawPhone ? normalizePhone(rawPhone) : "-";
   const address = String(body.customer_address ?? "").trim() || "Datang ke Toko";
-  const serviceId = body.service_id ? String(body.service_id) : null;
-  const serviceName = String(body.service_name ?? "Cuci Kiloan");
-  const quantity = Math.max(
-    0.1,
-    Math.round(
-      (Number(String(body.quantity ?? 1).replace(",", ".")) || 1) * 100
-    ) / 100
-  );
-  const unit = String(body.unit ?? "kg");
+  const rawItems = Array.isArray(body.items) ? body.items : null;
+  const parsedItems: {
+    service_id: string | null;
+    service_name: string;
+    quantity: number;
+    unit: string;
+    price: number;
+  }[] = rawItems
+    ? rawItems
+        .map((it: Record<string, unknown>) => ({
+          service_id: it.service_id ? String(it.service_id) : null,
+          service_name: String(it.service_name ?? "Layanan"),
+          quantity: Math.max(
+            0.1,
+            Math.round(
+              (Number(String(it.quantity ?? 1).replace(",", ".")) || 1) * 100
+            ) / 100
+          ),
+          unit: String(it.unit ?? "kg"),
+          price: Math.max(0, Math.round(Number(it.price ?? 0))),
+        }))
+        .filter((it: { service_name: string }) => Boolean(it.service_name))
+    : [];
+
+  const serviceId =
+    parsedItems[0]?.service_id ??
+    (body.service_id ? String(body.service_id) : null);
+  const serviceName =
+    parsedItems.length > 1
+      ? parsedItems.length === 2
+        ? parsedItems
+            .map((it) => `${it.service_name} (${it.quantity} ${it.unit})`)
+            .join(" + ")
+        : `${parsedItems[0].service_name} + ${
+            parsedItems.length - 1
+          } layanan lainnya`
+      : parsedItems[0]?.service_name ??
+        String(body.service_name ?? "Cuci Kiloan");
+  const allSameUnit =
+    parsedItems.length > 0 &&
+    parsedItems.every((it) => it.unit === parsedItems[0].unit);
+  const unit =
+    parsedItems.length > 1 && !allSameUnit
+      ? "paket"
+      : parsedItems[0]?.unit ?? String(body.unit ?? "kg");
+  const quantity =
+    parsedItems.length > 0
+      ? allSameUnit
+        ? Math.round(
+            parsedItems.reduce((s, it) => s + it.quantity, 0) * 100
+          ) / 100
+        : parsedItems.length
+      : Math.max(
+          0.1,
+          Math.round(
+            (Number(String(body.quantity ?? 1).replace(",", ".")) || 1) * 100
+          ) / 100
+        );
+  const itemNotes =
+    parsedItems.length > 1
+      ? `Rincian: ${parsedItems
+          .map((it) => `${it.service_name} (${it.quantity} ${it.unit})`)
+          .join(", ")}`
+      : null;
   const totalPrice = Math.max(0, Math.round(Number(body.total_price ?? 0)));
   const pickupType =
     body.pickup_type === "pickup_delivery" ? "pickup_delivery" : "drop_off";
@@ -149,6 +205,7 @@ export async function POST(request: Request) {
       payment_status: paymentStatus,
       payment_method: paymentMethod,
       is_weight_confirmed: true,
+      ...(itemNotes ? { notes: itemNotes } : {}),
     })
     .select("*")
     .single();
@@ -189,6 +246,18 @@ export async function POST(request: Request) {
         updated_at: new Date().toISOString(),
       })
       .eq("id", ctx.store.id);
+  }
+
+  if (nextTokens < 10 && ctx.store.slug) {
+    await sendNtfyNotification({
+      topic: getStoreNtfyTopic(ctx.store.id, ctx.store.slug),
+      title: `Token Poin Menipis — ${ctx.store.name}`,
+      message:
+        nextTokens === 0
+          ? "Token Poin kasir manual habis (0 poin). Segera isi ulang di menu Token & Keuangan."
+          : `Sisa Token Poin tinggal ${nextTokens} poin. Segera isi ulang agar kasir tetap lancar.`,
+      priority: "high",
+    });
   }
 
   return NextResponse.json({

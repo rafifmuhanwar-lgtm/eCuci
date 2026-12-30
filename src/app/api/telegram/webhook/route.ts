@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminSupabase } from "@/lib/supabase/admin";
+import { getStoreNtfyTopic, sendNtfyNotification } from "@/lib/ntfy";
 import { settlePaymentIntent } from "@/lib/payment-settlement";
 import {
   answerTelegramCallback,
@@ -253,6 +254,29 @@ export async function POST(request: Request) {
           ? "Withdraw ditandai SUDAH TRANSFER!"
           : `Withdraw DITOLAK & ${formatRupiah(wd.gross_amount)} dikembalikan.`
       );
+
+      const { data: wdStore } = await admin
+        .from("stores")
+        .select("id, name, slug")
+        .eq("id", wd.store_id)
+        .maybeSingle();
+
+      if (wdStore?.slug) {
+        await sendNtfyNotification({
+          topic: getStoreNtfyTopic(wdStore.id, wdStore.slug),
+          title:
+            nextStatus === "completed"
+              ? `Dana Cair ${formatRupiah(wd.net_amount)} — ${wdStore.name}`
+              : `Penarikan Ditolak — ${wdStore.name}`,
+          message:
+            nextStatus === "completed"
+              ? `Penarikan ke ${wd.bank_name} (${wd.account_number}) sudah ditransfer.`
+              : `Penarikan ${formatRupiah(
+                  wd.gross_amount
+                )} ditolak dan saldo sudah dikembalikan ke akun toko.`,
+          priority: "high",
+        });
+      }
       await sendTelegramMessage(
         fromChatId,
         nextStatus === "completed"

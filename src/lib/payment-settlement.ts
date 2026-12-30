@@ -106,6 +106,16 @@ export async function settlePaymentIntent(
     await notifyMasterTelegram(
       `🪙 <b>Deposit Token Poin Lunas</b>\n• Toko: <b>${store.name}</b>\n• Nominal: <b>${formatRupiah(intent.base_amount)}</b> (+${intent.token_amount} Poin)`
     );
+    if (store.slug) {
+      await sendNtfyNotification({
+        topic: getStoreNtfyTopic(store.id, store.slug),
+        title: `Top Up +${intent.token_amount} Token Poin Berhasil!`,
+        message: `Pembayaran ${formatRupiah(
+          intent.base_amount
+        )} lunas. Saldo token poin ${store.name} sudah bertambah.`,
+        priority: "high",
+      });
+    }
   } else if (intent.intent_type === "subscription") {
     const currentExp = store.plan_expires_at
       ? new Date(store.plan_expires_at).getTime()
@@ -143,5 +153,13 @@ export async function settlePaymentIntent(
     await notifyMasterTelegram(
       `👑 <b>Langganan Pro 99k Aktif!</b>\n• Toko: <b>${store.name}</b>\n• Nominal: <b>${formatRupiah(intent.base_amount)}</b> (+${SAAS_CONFIG.PRO_BONUS_TOKENS} Poin)`
     );
+    if (store.slug) {
+      await sendNtfyNotification({
+        topic: getStoreNtfyTopic(store.id, store.slug),
+        title: `Paket eCuci Pro Aktif — ${store.name}`,
+        message: `Langganan Pro 30 hari & bonus +${SAAS_CONFIG.PRO_BONUS_TOKENS} Token Poin sudah aktif!`,
+        priority: "high",
+      });
+    }
   }
 }

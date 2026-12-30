@@ -42,7 +42,7 @@ export async function POST(request: Request) {
   const name = String(body.name ?? "").trim();
   const address = String(body.address ?? "").trim();
   const notes = String(body.notes ?? "").trim();
-  const serviceId = body.service_id ? String(body.service_id) : null;
+  let serviceId = body.service_id ? String(body.service_id) : null;
   let serviceName = String(body.service_name ?? "Cuci Kiloan");
   let unit = String(body.unit ?? "kg");
   const requestedQty = Math.max(1, Math.round(Number(body.quantity ?? 1)));
@@ -129,8 +129,94 @@ export async function POST(request: Request) {
   let finalQty = 1;
   let finalTotalPrice = 0;
   let isWeightConfirmed = false;
+  let multiItemNotes = "";
 
-  if (serviceId) {
+  const rawItems = Array.isArray(body.items) ? body.items : null;
+  if (rawItems && rawItems.length > 0) {
+    const requestedIds = rawItems
+      .map((it: Record<string, unknown>) => String(it.service_id ?? ""))
+      .filter(Boolean);
+    const [{ data: svcRows }, { data: storeCfg }] = await Promise.all([
+      admin
+        .from("services")
+        .select("id, name, price, unit")
+        .eq("store_id", storeId)
+        .in("id", requestedIds),
+      admin
+        .from("stores")
+        .select("delivery_fee, free_delivery_min")
+        .eq("id", storeId)
+        .maybeSingle(),
+    ]);
+
+    const svcMap = new Map((svcRows ?? []).map((s) => [s.id, s]));
+    const resolved: {
+      id: string;
+      name: string;
+      price: number;
+      unit: string;
+      qty: number;
+    }[] = [];
+
+    for (const it of rawItems as Record<string, unknown>[]) {
+      const sid = String(it.service_id ?? "");
+      const svc = svcMap.get(sid);
+      if (!svc) continue;
+      const qty =
+        svc.unit === "kg"
+          ? 1
+          : Math.max(1, Math.round(Number(it.quantity ?? 1)));
+      resolved.push({
+        id: svc.id,
+        name: svc.name,
+        price: svc.price,
+        unit: svc.unit,
+        qty,
+      });
+    }
+
+    if (resolved.length > 0) {
+      serviceId = resolved[0].id;
+      const hasKg = resolved.some((r) => r.unit === "kg");
+      const allSameUnit = resolved.every((r) => r.unit === resolved[0].unit);
+
+      serviceName =
+        resolved.length === 1
+          ? resolved[0].name
+          : resolved.length === 2
+          ? resolved
+              .map((r) =>
+                r.unit === "kg" ? r.name : `${r.name} (${r.qty} ${r.unit})`
+              )
+              .join(" + ")
+          : `${resolved[0].name} + ${resolved.length - 1} layanan lainnya`;
+
+      unit = resolved.length > 1 && !allSameUnit ? "paket" : resolved[0].unit;
+      finalQty = allSameUnit
+        ? resolved.reduce((s, r) => s + r.qty, 0)
+        : resolved.length;
+
+      if (!hasKg) {
+        const subtotal = resolved.reduce((s, r) => s + r.price * r.qty, 0);
+        const fee = storeCfg?.delivery_fee ?? 0;
+        const freeMin = storeCfg?.free_delivery_min ?? 0;
+        const applyDelivery =
+          pickupType === "pickup_delivery" &&
+          fee > 0 &&
+          !(freeMin > 0 && subtotal >= freeMin);
+        finalTotalPrice = subtotal + (applyDelivery ? fee : 0);
+        isWeightConfirmed = true;
+      }
+
+      if (resolved.length > 1) {
+        multiItemNotes = `Layanan: ${resolved
+          .map((r) =>
+            r.unit === "kg" ? `${r.name} (kg)` : `${r.name} (${r.qty} ${r.unit})`
+          )
+          .join(", ")}`;
+      }
+    }
+  } else if (serviceId) {
     const [{ data: svc }, { data: storeCfg }] = await Promise.all([
       admin
         .from("services")
@@ -168,6 +254,10 @@ export async function POST(request: Request) {
     new Date().toISOString().slice(2, 4) +
     String(Math.floor(100000 + Math.random() * 900000));
 
+  const fullNotes = [multiItemNotes, combinedNotes]
+    .filter(Boolean)
+    .join(" • ");
+
   const { data: order, error: orderError } = await admin
     .from("orders")
     .insert({
@@ -188,7 +278,7 @@ export async function POST(request: Request) {
       payment_status: "unpaid",
       payment_method: "cash",
       is_weight_confirmed: isWeightConfirmed,
-      notes: combinedNotes || null,
+      notes: fullNotes || null,
     })
     .select("*")
     .single();

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedMasterAdmin } from "@/lib/supabase/master-auth";
+import { getStoreNtfyTopic, sendNtfyNotification } from "@/lib/ntfy";
+import { formatRupiah } from "@/lib/types";
 
 export async function PATCH(request: Request) {
   const ctx = await getAuthenticatedMasterAdmin();
@@ -48,23 +50,38 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  // Jika ditolak, kembalikan gross_amount ke escrow_balance toko
-  if (status === "rejected") {
-    const { data: store } = await ctx.admin
-      .from("stores")
-      .select("id, escrow_balance")
-      .eq("id", wd.store_id)
-      .single();
+  const { data: storeInfo } = await ctx.admin
+    .from("stores")
+    .select("id, name, slug, escrow_balance")
+    .eq("id", wd.store_id)
+    .maybeSingle();
 
-    if (store) {
-      await ctx.admin
-        .from("stores")
-        .update({
-          escrow_balance: (store.escrow_balance || 0) + wd.gross_amount,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", store.id);
-    }
+  // Jika ditolak, kembalikan gross_amount ke escrow_balance toko
+  if (status === "rejected" && storeInfo) {
+    await ctx.admin
+      .from("stores")
+      .update({
+        escrow_balance: (storeInfo.escrow_balance || 0) + wd.gross_amount,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", storeInfo.id);
+  }
+
+  if (storeInfo?.slug) {
+    await sendNtfyNotification({
+      topic: getStoreNtfyTopic(storeInfo.id, storeInfo.slug),
+      title:
+        status === "completed"
+          ? `Dana Cair ${formatRupiah(wd.net_amount)} — ${storeInfo.name}`
+          : `Penarikan Ditolak — ${storeInfo.name}`,
+      message:
+        status === "completed"
+          ? `Penarikan ke ${wd.bank_name} (${wd.account_number}) sudah ditransfer.`
+          : `Penarikan ${formatRupiah(
+              wd.gross_amount
+            )} ditolak dan saldo sudah dikembalikan ke akun toko.`,
+      priority: "high",
+    });
   }
 
   return NextResponse.json({ withdrawal: updated });

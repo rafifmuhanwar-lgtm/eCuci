@@ -19,6 +19,7 @@ import {
   Shirt,
   Sparkles,
   Store,
+  Trash2,
   User,
   X,
 } from "lucide-react";
@@ -83,6 +84,9 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
   // Form Order (Nyuci)
   const [selectedServiceId, setSelectedServiceId] = useState<string>("");
   const [quantity, setQuantity] = useState<number>(1);
+  const [cartItems, setCartItems] = useState<
+    { service_id: string; quantity: number }[]
+  >([]);
   const [pickupType, setPickupType] = useState<PickupType>("pickup_delivery");
   const [pickupSchedule, setPickupSchedule] = useState<string>("Secepatnya");
   const [orderName, setOrderName] = useState("");
@@ -114,7 +118,10 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
         setStore(res.store);
         const svcs: ServiceItem[] = res.services ?? [];
         setServices(svcs);
-        if (svcs[0]) setSelectedServiceId(svcs[0].id);
+        if (svcs[0]) {
+          setSelectedServiceId(svcs[0].id);
+          setCartItems([{ service_id: svcs[0].id, quantity: 1 }]);
+        }
 
         // Cek apakah pelanggan pernah simpan profil di perangkat ini
         try {
@@ -220,9 +227,34 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
     [orders]
   );
 
+  const resolvedCart = useMemo(() => {
+    const base =
+      cartItems.length > 0
+        ? cartItems
+        : selectedService
+        ? [{ service_id: selectedService.id, quantity }]
+        : [];
+    return base
+      .map((ci) => {
+        const svc = services.find((s) => s.id === ci.service_id);
+        return svc ? { service: svc, quantity: ci.quantity } : null;
+      })
+      .filter(
+        (x): x is { service: ServiceItem; quantity: number } => x !== null
+      );
+  }, [cartItems, selectedService, quantity, services]);
+
+  const hasKgInCart = useMemo(
+    () => resolvedCart.some((x) => x.service.unit === "kg"),
+    [resolvedCart]
+  );
+
   const fixedItemTotal = useMemo(() => {
-    if (!selectedService || selectedService.unit === "kg") return 0;
-    const subtotal = Math.round(selectedService.price * quantity);
+    if (resolvedCart.length === 0 || hasKgInCart) return 0;
+    const subtotal = resolvedCart.reduce(
+      (sum, x) => sum + Math.round(x.service.price * x.quantity),
+      0
+    );
     const fee = store?.delivery_fee ?? 0;
     const freeMin = store?.free_delivery_min ?? 0;
     const applyDelivery =
@@ -230,7 +262,7 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
       fee > 0 &&
       !(freeMin > 0 && subtotal >= freeMin);
     return subtotal + (applyDelivery ? fee : 0);
-  }, [selectedService, quantity, pickupType, store]);
+  }, [resolvedCart, hasKgInCart, pickupType, store]);
 
   const syncProfileState = (next: CustomerProfile) => {
     setProfile(next);
@@ -342,6 +374,10 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
           landmark: orderLandmark.trim(),
           pickup_schedule: pickupSchedule,
           notes: orderNotes.trim(),
+          items: resolvedCart.map((x) => ({
+            service_id: x.service.id,
+            quantity: x.service.unit === "kg" ? 1 : x.quantity,
+          })),
           service_id: selectedService.id,
           service_name: selectedService.name,
           quantity: selectedService.unit === "kg" ? 1 : quantity,
@@ -418,6 +454,7 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
   const openOrderWithService = (serviceId: string) => {
     setSelectedServiceId(serviceId);
     setQuantity(1);
+    setCartItems([{ service_id: serviceId, quantity: 1 }]);
     setActiveTab("nyuci");
   };
 
@@ -764,27 +801,49 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
 
               <form onSubmit={handleSubmitOrder} className="space-y-4">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-[#1D243B]">
-                    1. Pilih Layanan
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-[#1D243B]">
+                      1. Pilih Layanan (Bisa Lebih dari 1)
+                    </label>
+                    <span className="text-[10px] font-bold text-[#187A69]">
+                      {resolvedCart.length} dipilih
+                    </span>
+                  </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     {services.map((svc) => {
-                      const active = svc.id === selectedService.id;
+                      const active = resolvedCart.some(
+                        (x) => x.service.id === svc.id
+                      );
                       return (
                         <button
                           key={svc.id}
                           type="button"
                           onClick={() => {
                             setSelectedServiceId(svc.id);
-                            setQuantity(1);
+                            setCartItems((prev) => {
+                              const exists = prev.some(
+                                (p) => p.service_id === svc.id
+                              );
+                              if (exists) {
+                                return prev.length > 1
+                                  ? prev.filter((p) => p.service_id !== svc.id)
+                                  : prev;
+                              }
+                              return [...prev, { service_id: svc.id, quantity: 1 }];
+                            });
                           }}
-                          className={`p-3 rounded-2xl text-left transition-all ${
+                          className={`p-3 rounded-2xl text-left transition-all relative ${
                             active
                               ? "bg-[#FFF3B0] doobi-card-sm"
                               : "bg-white clean-card hover:border-[#1D243B]"
                           }`}
                         >
-                          <p className="text-xs font-bold text-[#1D243B]">
+                          {active && (
+                            <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-[#187A69] text-white text-[9px] font-bold flex items-center justify-center">
+                              ✓
+                            </span>
+                          )}
+                          <p className="text-xs font-bold text-[#1D243B] pr-5">
                             {svc.name}
                           </p>
                           <p className="text-[11px] text-[#5C6970] mt-0.5">
@@ -797,38 +856,79 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                   </div>
                 </div>
 
-                {/* Jumlah Item / Paket (khusus non-kiloan) */}
-                {selectedService.unit !== "kg" && (
-                  <div className="bg-white rounded-2xl p-4 clean-card flex items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-bold text-[#1D243B]">
-                        Jumlah ({selectedService.unit})
-                      </p>
-                      <p className="text-[11px] text-[#5C6970]">
-                        Harga pasti tanpa perlu ditimbang
-                      </p>
+                {/* Rincian Jumlah Layanan Terpilih */}
+                <div className="space-y-2">
+                  {resolvedCart.map(({ service: svc, quantity: qty }) => (
+                    <div
+                      key={svc.id}
+                      className="bg-white rounded-2xl p-3.5 clean-card flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#1D243B] truncate">
+                          {svc.name}
+                        </p>
+                        <p className="text-[11px] text-[#5C6970]">
+                          {svc.unit === "kg"
+                            ? "Berat ditimbang di toko"
+                            : `${formatRupiah(svc.price * qty)} (${qty} ${svc.unit})`}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {svc.unit !== "kg" && (
+                          <div className="inline-flex items-center gap-2 bg-[#F3F9F6] px-2 py-1 rounded-full border border-[#1D243B]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCartItems((prev) =>
+                                  prev.map((p) =>
+                                    p.service_id === svc.id
+                                      ? { ...p, quantity: Math.max(1, p.quantity - 1) }
+                                      : p
+                                  )
+                                )
+                              }
+                              className="w-5 h-5 rounded-full bg-white border border-[#1D243B] flex items-center justify-center"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className="text-xs font-bold w-4 text-center">
+                              {qty}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCartItems((prev) =>
+                                  prev.map((p) =>
+                                    p.service_id === svc.id
+                                      ? { ...p, quantity: p.quantity + 1 }
+                                      : p
+                                  )
+                                )
+                              }
+                              className="w-5 h-5 rounded-full bg-[#7CE0CE] border border-[#1D243B] flex items-center justify-center"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+                        {resolvedCart.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCartItems((prev) =>
+                                prev.filter((p) => p.service_id !== svc.id)
+                              )
+                            }
+                            aria-label="Hapus layanan"
+                            className="p-1.5 rounded-lg bg-[#FEE2E2] text-[#991B1B] border border-[#1D243B]"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="inline-flex items-center gap-3 bg-[#F3F9F6] px-2.5 py-1 rounded-full border border-[#1D243B]">
-                      <button
-                        type="button"
-                        onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                        className="w-6 h-6 rounded-full bg-white border border-[#1D243B] flex items-center justify-center"
-                      >
-                        <Minus className="w-3 h-3" />
-                      </button>
-                      <span className="text-sm font-bold w-6 text-center">
-                        {quantity}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setQuantity((q) => q + 1)}
-                        className="w-6 h-6 rounded-full bg-[#7CE0CE] border border-[#1D243B] flex items-center justify-center"
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-                )}
+                  ))}
+                </div>
 
                 {/* 2. Metode Pengiriman */}
                 <div className="bg-white rounded-2xl p-4 clean-card space-y-2.5">
@@ -984,23 +1084,22 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
 
                 <div className="bg-[#FFF3B0] rounded-2xl p-4 doobi-card flex items-center justify-between gap-3">
                   <div>
-                    {selectedService.unit === "kg" ? (
+                    {hasKgInCart ? (
                       <>
                         <p className="text-[11px] font-semibold text-[#5A5330]">
-                          Tarif {selectedService.name}
+                          {resolvedCart.length} Layanan Dipilih
                         </p>
                         <p className="font-display text-sm font-bold text-[#1D243B]">
-                          {formatRupiah(selectedService.price)}/
-                          {selectedService.unit}
+                          Total dihitung setelah ditimbang di toko
                         </p>
                         <p className="text-[10px] text-[#5A5330]">
-                          Total dihitung setelah ditimbang di toko
+                          Layanan kiloan akan ditimbang oleh kasir
                         </p>
                       </>
                     ) : (
                       <>
                         <p className="text-[11px] font-semibold text-[#5A5330]">
-                          Total Biaya ({quantity} {selectedService.unit})
+                          Total Biaya ({resolvedCart.length} layanan)
                         </p>
                         <p className="font-display text-lg font-bold text-[#1D243B]">
                           {formatRupiah(fixedItemTotal)}
