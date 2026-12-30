@@ -189,6 +189,16 @@ export interface ExpenseRecord {
   created_at: string;
 }
 
+export interface PlatformAnnouncement {
+  id: string;
+  title: string;
+  message: string;
+  image_url?: string;
+  cta_label?: string;
+  cta_url?: string;
+  is_active: boolean;
+}
+
 export interface PlatformSettings {
   id: string;
   platform_name: string;
@@ -209,6 +219,7 @@ export interface PlatformSettings {
   qris_mode?: "qris1" | "qris2" | "mix";
   qris_payload_1?: string;
   qris_payload_2?: string;
+  announcements?: PlatformAnnouncement[];
 }
 
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
@@ -232,6 +243,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   qris_mode: "qris1",
   qris_payload_1: "",
   qris_payload_2: "",
+  announcements: [],
 };
 
 export const ORDER_STEPS: { key: OrderStatus; label: string }[] = [

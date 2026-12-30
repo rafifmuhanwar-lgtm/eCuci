@@ -19,6 +19,11 @@ export const metadata: Metadata = {
   title: "eCuci — Laundry Kamu, Lebih Praktis",
   description:
     "Pesan laundry antar-jemput, pantau cucian real-time, dan simpan profil pelanggan tanpa ribet login.",
+  icons: {
+    icon: "/ecuci-logo.png",
+    shortcut: "/ecuci-logo.png",
+    apple: "/ecuci-logo.png",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

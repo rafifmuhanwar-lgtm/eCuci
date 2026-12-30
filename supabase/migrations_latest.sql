@@ -246,4 +246,8 @@ alter table public.stores
     'Siang (12:00 - 15:00)',
     'Sore (16:00 - 19:00)'
   ]::text[];
+
+-- 11. Multi-Pengumuman / Iklan Popup dari Master Portal
+alter table public.platform_settings
+  add column if not exists announcements jsonb not null default '[]'::jsonb;
 $$;

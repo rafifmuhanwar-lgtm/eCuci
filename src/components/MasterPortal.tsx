@@ -12,11 +12,13 @@ import {
   Download,
   ExternalLink,
   Eye,
+  ImagePlus,
   Landmark,
   LogOut,
   Megaphone,
   Package,
   Play,
+  Plus,
   QrCode,
   RefreshCw,
   RotateCcw,
@@ -25,6 +27,7 @@ import {
   Settings,
   ShieldCheck,
   Store,
+  Trash2,
   TrendingUp,
   Wallet,
   Wrench,
@@ -1264,9 +1267,9 @@ export default function MasterPortal({
                 </span>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-3 text-xs">
-                <div className="space-y-1">
-                  <label className="font-bold text-[#1D243B]">
+              <div className="grid sm:grid-cols-2 gap-3 text-sm">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#1D243B]">
                     Nama Platform
                   </label>
                   <input
@@ -1275,11 +1278,11 @@ export default function MasterPortal({
                     onChange={(e) =>
                       setSettings({ ...settings, platform_name: e.target.value })
                     }
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus:border-[#1D243B] focus:outline-none"
+                    className="w-full px-4 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-sm font-medium focus:border-[#1D243B] focus:outline-none"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-[#1D243B]">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#1D243B]">
                     Domain Utama Produksi
                   </label>
                   <input
@@ -1291,12 +1294,12 @@ export default function MasterPortal({
                         production_domain: e.target.value,
                       })
                     }
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus:border-[#1D243B] focus:outline-none"
+                    className="w-full px-4 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-sm font-medium focus:border-[#1D243B] focus:outline-none"
                   />
                 </div>
               </div>
 
-              <label className="flex items-start gap-3 p-3.5 rounded-2xl bg-[#FFF3B0] border border-[#1D243B] cursor-pointer text-xs">
+              <label className="flex items-start gap-3 p-3.5 rounded-2xl bg-[#FFF3B0] border border-[#1D243B] cursor-pointer text-sm">
                 <input
                   type="checkbox"
                   checked={settings.maintenance_mode}
@@ -1310,25 +1313,25 @@ export default function MasterPortal({
                 />
                 <div>
                   <p className="font-bold text-[#1D243B] flex items-center gap-1.5">
-                    <Wrench className="w-3.5 h-3.5" />
+                    <Wrench className="w-4 h-4" />
                     <span>
                       Kunci Akses Pemesanan Sementara (Aktifkan Mode
                       Pemeliharaan)
                     </span>
                   </p>
-                  <p className="text-[#5A5330] mt-0.5">
+                  <p className="text-xs text-[#5A5330] mt-0.5">
                     Pengunjung Link-in-Bio tidak bisa mengirim pesanan baru dan
                     melihat pesan pemeliharaan resmi di bawah ini.
                   </p>
                 </div>
               </label>
 
-              <div className="space-y-1 text-xs">
-                <label className="font-bold text-[#1D243B]">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#1D243B]">
                   Pesan Kustom Pemeliharaan ke Pengunjung
                 </label>
                 <textarea
-                  rows={2}
+                  rows={4}
                   value={settings.maintenance_message}
                   onChange={(e) =>
                     setSettings({
@@ -1336,13 +1339,13 @@ export default function MasterPortal({
                       maintenance_message: e.target.value,
                     })
                   }
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus:border-[#1D243B] focus:outline-none resize-none"
+                  className="w-full px-4 py-3 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-sm leading-relaxed focus:border-[#1D243B] focus:outline-none resize-y min-h-[100px]"
                 />
               </div>
             </div>
 
             {/* 2. Pengumuman Siaran Global */}
-            <div className="bg-white rounded-3xl p-5 doobi-card-sm space-y-3 text-xs">
+            <div className="bg-white rounded-3xl p-5 doobi-card-sm space-y-3.5 text-sm">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-lg font-bold text-[#1D243B] flex items-center gap-2">
                   <Megaphone className="w-4 h-4 text-[#B45309]" />
@@ -1351,7 +1354,7 @@ export default function MasterPortal({
                 <button
                   type="button"
                   onClick={() => setPreviewBroadcast(true)}
-                  className="px-3 py-1.5 rounded-full bg-[#FFF3B0] text-[#1D243B] font-bold doobi-btn inline-flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-full bg-[#FFF3B0] text-[#1D243B] text-xs font-bold doobi-btn inline-flex items-center gap-1.5"
                 >
                   <Eye className="w-3.5 h-3.5" />
                   <span>Pratinjau Pop-up</span>
@@ -1382,7 +1385,7 @@ export default function MasterPortal({
                 onChange={(e) =>
                   setSettings({ ...settings, broadcast_title: e.target.value })
                 }
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] font-semibold focus:border-[#1D243B] focus:outline-none"
+                className="w-full px-4 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-sm font-semibold focus:border-[#1D243B] focus:outline-none"
               />
               <textarea
                 rows={4}
@@ -1394,8 +1397,216 @@ export default function MasterPortal({
                     broadcast_message: e.target.value,
                   })
                 }
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus:border-[#1D243B] focus:outline-none"
+                className="w-full px-4 py-3 rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] text-sm leading-relaxed focus:border-[#1D243B] focus:outline-none resize-y min-h-[100px]"
               />
+
+              {/* Multi-Popup Iklan & Pengumuman Bergambar */}
+              <div className="pt-3 border-t border-[#EFF5F2] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-[#1D243B]">
+                      Daftar Popup Iklan &amp; Pengumuman ({(settings.announcements ?? []).length})
+                    </p>
+                    <p className="text-[11px] text-[#5C6970]">
+                      Tambahkan beberapa popup iklan (gambar dan/atau teks) yang muncul di dashboard pemilik laundry.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const list = settings.announcements ?? [];
+                      setSettings({
+                        ...settings,
+                        announcements: [
+                          ...list,
+                          {
+                            id: `ad-${Date.now()}`,
+                            title: "",
+                            message: "",
+                            image_url: "",
+                            cta_label: "",
+                            cta_url: "",
+                            is_active: true,
+                          },
+                        ],
+                      });
+                    }}
+                    className="px-3 py-1.5 rounded-full bg-[#187A69] text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Tambah Popup
+                  </button>
+                </div>
+
+                {(settings.announcements ?? []).map((ad, idx) => (
+                  <div
+                    key={ad.id}
+                    className="p-3.5 rounded-2xl bg-[#F8FCFA] border border-[#CFE0D9] space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#187A69]">
+                        Popup #{idx + 1}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1D243B] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={ad.is_active}
+                            onChange={(e) => {
+                              const next = [...(settings.announcements ?? [])];
+                              next[idx] = { ...ad, is_active: e.target.checked };
+                              setSettings({ ...settings, announcements: next });
+                            }}
+                            className="accent-[#187A69]"
+                          />
+                          Aktif
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = (settings.announcements ?? []).filter(
+                              (_, i) => i !== idx
+                            );
+                            setSettings({ ...settings, announcements: next });
+                          }}
+                          className="p-1.5 rounded-lg bg-red-50 text-red-600"
+                          title="Hapus popup"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <input
+                      type="text"
+                      placeholder="Judul Iklan / Pengumuman (opsional jika pakai gambar)"
+                      value={ad.title}
+                      onChange={(e) => {
+                        const next = [...(settings.announcements ?? [])];
+                        next[idx] = { ...ad, title: e.target.value };
+                        setSettings({ ...settings, announcements: next });
+                      }}
+                      className="w-full px-4 py-2.5 rounded-xl bg-white border border-[#CFE0D9] text-sm font-bold"
+                    />
+
+                    <textarea
+                      rows={4}
+                      placeholder="Teks / deskripsi iklan atau pengumuman..."
+                      value={ad.message}
+                      onChange={(e) => {
+                        const next = [...(settings.announcements ?? [])];
+                        next[idx] = { ...ad, message: e.target.value };
+                        setSettings({ ...settings, announcements: next });
+                      }}
+                      className="w-full px-4 py-3 rounded-xl bg-white border border-[#CFE0D9] text-sm leading-relaxed resize-y min-h-[96px]"
+                    />
+
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-[#1D243B] flex items-center gap-1">
+                        <ImagePlus className="w-3.5 h-3.5 text-[#187A69]" />
+                        Upload Gambar Iklan (Opsional)
+                      </label>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            const img = new Image();
+                            img.onload = () => {
+                              const maxDim = 960;
+                              const scale = Math.min(
+                                1,
+                                maxDim / Math.max(img.width, img.height)
+                              );
+                              const canvas = document.createElement("canvas");
+                              canvas.width = Math.round(img.width * scale);
+                              canvas.height = Math.round(img.height * scale);
+                              canvas
+                                .getContext("2d")
+                                ?.drawImage(img, 0, 0, canvas.width, canvas.height);
+                              canvas.toBlob(
+                                async (blob) => {
+                                  if (!blob) return;
+                                  const fd = new FormData();
+                                  fd.append("file", blob, "ad.jpg");
+                                  const upRes = await fetch(
+                                    "/api/master/upload-ad-image",
+                                    { method: "POST", body: fd }
+                                  );
+                                  const upData = await upRes.json();
+                                  if (!upRes.ok || !upData.url) {
+                                    showToast(
+                                      upData.error ?? "Gagal upload gambar ke Storage."
+                                    );
+                                    return;
+                                  }
+                                  const next = [...(settings.announcements ?? [])];
+                                  next[idx] = { ...ad, image_url: upData.url };
+                                  setSettings({ ...settings, announcements: next });
+                                  showToast("Gambar terkompres & tersimpan di Supabase Storage!");
+                                },
+                                "image/jpeg",
+                                0.78
+                              );
+                            };
+                            img.src = String(reader.result);
+                          };
+                          reader.readAsDataURL(file);
+                        }}
+                        className="w-full text-[11px] file:mr-2 file:py-1 file:px-3 file:rounded-full file:border file:border-[#1D243B] file:bg-[#D9F4EE] file:text-[11px] file:font-bold"
+                      />
+                      {ad.image_url && (
+                        <div className="flex items-center gap-2">
+                          <img
+                            src={ad.image_url}
+                            alt={ad.title || "Iklan"}
+                            className="h-20 rounded-xl border border-[#CFE0D9] object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = [...(settings.announcements ?? [])];
+                              next[idx] = { ...ad, image_url: "" };
+                              setSettings({ ...settings, announcements: next });
+                            }}
+                            className="text-[10px] font-bold text-red-600 underline"
+                          >
+                            Hapus Gambar
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Teks Tombol CTA (opsional)"
+                        value={ad.cta_label ?? ""}
+                        onChange={(e) => {
+                          const next = [...(settings.announcements ?? [])];
+                          next[idx] = { ...ad, cta_label: e.target.value };
+                          setSettings({ ...settings, announcements: next });
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-white border border-[#CFE0D9] text-xs"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Link Tujuan https://... (opsional)"
+                        value={ad.cta_url ?? ""}
+                        onChange={(e) => {
+                          const next = [...(settings.announcements ?? [])];
+                          next[idx] = { ...ad, cta_url: e.target.value };
+                          setSettings({ ...settings, announcements: next });
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-white border border-[#CFE0D9] text-xs"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
 
             {/* 3. Kebijakan Finansial & Pendaftaran */}

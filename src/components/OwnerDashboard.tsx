@@ -65,6 +65,7 @@ import {
   OrderStatus,
   PaymentIntent,
   PickupType,
+  PlatformAnnouncement,
   SAAS_CONFIG,
   ServiceItem,
   StoreData,
@@ -82,6 +83,10 @@ type AdminTab =
   | "keuangan"
   | "pengeluaran"
   | "deposit_member"
+  | "shifts"
+  | "courier"
+  | "promos"
+  | "staff"
   | "pengaturan";
 type OrderFilter = "all" | "active" | "unweighed" | "ready" | "unpaid" | "cancelled";
 
@@ -176,6 +181,13 @@ export default function OwnerDashboard({
   const [opsModal, setOpsModal] = useState<OperationsModalKind>(null);
   const [historyCustomer, setHistoryCustomer] = useState<CustomerProfile | null>(null);
   const [newScheduleSlot, setNewScheduleSlot] = useState("");
+  const [announcements, setAnnouncements] = useState<PlatformAnnouncement[]>([]);
+  const [announcementIdx, setAnnouncementIdx] = useState(0);
+  const [announcementModalOpen, setAnnouncementModalOpen] = useState(false);
+  const [minWithdrawAmount, setMinWithdrawAmount] = useState(10000);
+  const [freeWithdrawFeePercent, setFreeWithdrawFeePercent] = useState<number>(
+    SAAS_CONFIG.FREE_WITHDRAW_FEE_PERCENT
+  );
   const [walkPromoCode, setWalkPromoCode] = useState("");
   const [walkAppliedPromo, setWalkAppliedPromo] = useState<{
     code: string;
@@ -366,6 +378,27 @@ export default function OwnerDashboard({
         setWdAccNum(data.store.payout_account_number ?? "");
         setWdAccName(data.store.payout_account_name ?? "");
       }
+      fetch("/api/platform-settings")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((ps) => {
+          if (ps?.settings) {
+            if (typeof ps.settings.min_withdraw_amount === "number") {
+              setMinWithdrawAmount(Math.max(1000, ps.settings.min_withdraw_amount));
+            }
+            if (typeof ps.settings.free_withdraw_fee_percent === "number") {
+              setFreeWithdrawFeePercent(Math.max(0, ps.settings.free_withdraw_fee_percent));
+            }
+          }
+          const list: PlatformAnnouncement[] = (
+            ps?.settings?.announcements ?? []
+          ).filter((a: PlatformAnnouncement) => a.is_active);
+          if (list.length > 0) {
+            setAnnouncements(list);
+            setAnnouncementIdx(0);
+            setAnnouncementModalOpen(true);
+          }
+        })
+        .catch(() => {});
     } catch {
       showToast("Gagal memuat data. sedang memuat ulang...");
     } finally {
@@ -1907,7 +1940,95 @@ export default function OwnerDashboard({
       )}
 
       {/* Modal Edit Berat & Harga Aktual */}
-      {/* Modal Operasional Tambahan (#5, #6, #7, #8, #12, #15) */}
+      {/* Popup Multi-Pengumuman / Iklan dari Master Portal */}
+      {announcementModalOpen && announcements[announcementIdx] && (
+        <div className="fixed inset-0 z-50 bg-[#1D243B]/50 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="w-full max-w-[400px] max-h-[90vh] bg-white rounded-3xl overflow-hidden doobi-card flex flex-col">
+            <div className="px-4 py-3 bg-[#FFF3B0] border-b border-[#1D243B] flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold text-[#5A5330] block">
+                  Pengumuman ({announcementIdx + 1}/{announcements.length})
+                </span>
+                <h3 className="font-display text-sm font-bold text-[#1D243B] truncate">
+                  {announcements[announcementIdx].title || "Info & Promo eCuci"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAnnouncementModalOpen(false)}
+                aria-label="Tutup"
+                className="w-8 h-8 shrink-0 rounded-full bg-white border border-[#1D243B] flex items-center justify-center text-[#1D243B]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="overflow-y-auto flex-1">
+              {announcements[announcementIdx].image_url && (
+                <div className="bg-[#F8FCFA] border-b border-[#EAF4F0] p-2 flex items-center justify-center">
+                  <img
+                    src={announcements[announcementIdx].image_url}
+                    alt={announcements[announcementIdx].title || "Pengumuman"}
+                    className="w-full h-auto max-h-[52vh] object-contain rounded-xl"
+                  />
+                </div>
+              )}
+              <div className="p-4 space-y-3">
+                {announcements[announcementIdx].message && (
+                  <p className="text-sm text-[#3A3B47] whitespace-pre-line leading-relaxed">
+                    {announcements[announcementIdx].message}
+                  </p>
+                )}
+                {announcements[announcementIdx].cta_url && (
+                  <a
+                    href={announcements[announcementIdx].cta_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block w-full py-2.5 rounded-full bg-[#187A69] text-white text-center text-xs font-bold doobi-btn"
+                  >
+                    {announcements[announcementIdx].cta_label || "Lihat Selengkapnya"}
+                  </a>
+                )}
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  {announcements.length > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAnnouncementIdx((prev) =>
+                          prev > 0 ? prev - 1 : announcements.length - 1
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-full bg-[#F4FAF8] border border-[#CFE0D9] text-xs font-bold text-[#1D243B]"
+                    >
+                      ← Sebelumnya
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  {announcementIdx < announcements.length - 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => setAnnouncementIdx((prev) => prev + 1)}
+                      className="px-4 py-1.5 rounded-full bg-[#FFF3B0] border border-[#1D243B] text-xs font-bold text-[#1D243B]"
+                    >
+                      Berikutnya →
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setAnnouncementModalOpen(false)}
+                      className="px-4 py-1.5 rounded-full bg-[#1D243B] text-white text-xs font-bold"
+                    >
+                      Tutup
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Operasional Tambahan (#7, #15) */}
       <OwnerOperationsPanel
         modal={opsModal}
         onClose={() => setOpsModal(null)}
@@ -2056,30 +2177,6 @@ export default function OwnerDashboard({
                 <StorefrontIllustration />
               </section>
 
-              {/* Tombol Cepat Aktifkan Notif HP (Popup Modal ntfy) */}
-              <button
-                type="button"
-                onClick={() => setNtfyModalOpen(true)}
-                className="w-full bg-[#FFF3B0] rounded-2xl px-4 py-2.5 doobi-card-sm flex items-center justify-between gap-3 text-left"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-white border border-[#1D243B] flex items-center justify-center shrink-0">
-                    <Smartphone className="w-4 h-4 text-[#187A69]" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#1D243B] truncate">
-                      Aktifkan Notif HP Android (ntfy)
-                    </p>
-                    <p className="text-[10px] text-[#5A5330] truncate">
-                      Install &amp; hubungkan otomatis dalam 2 klik
-                    </p>
-                  </div>
-                </div>
-                <span className="px-2.5 py-1 rounded-full bg-white border border-[#1D243B] text-[10px] font-bold text-[#1D243B] shrink-0">
-                  Pasang →
-                </span>
-              </button>
-
               {/* Grid Menu Cepat 3 Kolom (eCuci × Doobi) */}
               <section className="bg-white rounded-3xl p-4 doobi-card space-y-3">
                 <div className="flex items-center justify-between pb-2 border-b border-[#EFF5F2]">
@@ -2152,28 +2249,28 @@ export default function OwnerDashboard({
                       icon: Landmark,
                       boxBg: "bg-[#D9F4EE]",
                       iconColor: "text-[#136A5B]",
-                      onClick: () => setOpsModal("shifts"),
+                      onClick: () => setActiveTab("shifts"),
                     },
                     {
                       label: "Tugas Kurir",
                       icon: Truck,
                       boxBg: "bg-[#E9E4FF]",
                       iconColor: "text-[#3D2C8D]",
-                      onClick: () => setOpsModal("courier"),
+                      onClick: () => setActiveTab("courier"),
                     },
                     {
                       label: "Kode Promo",
                       icon: Tag,
                       boxBg: "bg-[#FFF3B0]",
                       iconColor: "text-[#B45309]",
-                      onClick: () => setOpsModal("promos"),
+                      onClick: () => setActiveTab("promos"),
                     },
                     {
                       label: "Pegawai & PIN",
                       icon: Users,
                       boxBg: "bg-[#D9F4EE]",
                       iconColor: "text-[#187A69]",
-                      onClick: () => setOpsModal("staff"),
+                      onClick: () => setActiveTab("staff"),
                     },
                   ].map((item) => {
                     const Icon = item.icon;
@@ -3554,12 +3651,12 @@ export default function OwnerDashboard({
                     const wdGross = Math.max(0, Math.round(Number(wdAmount) || 0));
                     const feePercent = isProActive
                       ? SAAS_CONFIG.PRO_WITHDRAW_FEE_PERCENT
-                      : SAAS_CONFIG.FREE_WITHDRAW_FEE_PERCENT;
+                      : freeWithdrawFeePercent;
                     const wdFee = Math.round((wdGross * feePercent) / 100);
                     const wdNet = Math.max(0, wdGross - wdFee);
                     const remainingAfter = Math.max(0, readyBal - wdGross);
                     const isOverBalance = wdGross > readyBal;
-                    const isBelowMin = wdGross > 0 && wdGross < 10000;
+                    const isBelowMin = wdGross > 0 && wdGross < minWithdrawAmount;
 
                     return (
                       <>
@@ -3573,7 +3670,7 @@ export default function OwnerDashboard({
                             </p>
                           </div>
                           <span className="px-2.5 py-1 rounded-full bg-white border border-[#1D243B] text-[10px] font-bold">
-                            {isProActive ? "Fee 0%" : "Fee 2%"}
+                            {isProActive ? "Fee 0%" : `Fee ${freeWithdrawFeePercent}%`}
                           </span>
                         </div>
 
@@ -3586,7 +3683,7 @@ export default function OwnerDashboard({
                               Formulir & Kalkulator Pencairan
                             </p>
                             <span className="text-[10px] font-bold text-[#5C6970]">
-                              Min. Rp10.000
+                              Min. {formatRupiah(minWithdrawAmount)}
                             </span>
                           </div>
 
@@ -3594,7 +3691,7 @@ export default function OwnerDashboard({
                             <IdrInput
                               value={wdAmount}
                               onValueChange={setWdAmount}
-                              placeholder="Nominal tarik (min. 10.000)"
+                              placeholder={`Nominal tarik (min. ${minWithdrawAmount.toLocaleString("id-ID")})`}
                               required
                               className="rounded-xl bg-[#F8FCFA] border border-[#CFE0D9] focus-within:border-[#1D243B]"
                               inputClassName="text-xs font-bold py-2 pr-3"
@@ -3613,7 +3710,7 @@ export default function OwnerDashboard({
                                   <button
                                     key={opt.label}
                                     type="button"
-                                    disabled={readyBal < 10000}
+                                    disabled={readyBal < minWithdrawAmount}
                                     onClick={() => setWdAmount(String(val))}
                                     className="py-1.5 rounded-xl text-[11px] font-bold border border-[#DFECE7] bg-[#F8FCFA] hover:border-[#1D243B] hover:bg-[#D9F4EE] text-[#1D243B] disabled:opacity-40 transition-colors"
                                   >
@@ -3631,7 +3728,7 @@ export default function OwnerDashboard({
                             )}
                             {isBelowMin && (
                               <p className="text-[11px] font-semibold text-[#B45309]">
-                                Minimal penarikan adalah Rp10.000.
+                                Minimal penarikan adalah {formatRupiah(minWithdrawAmount)}.
                               </p>
                             )}
                           </div>
@@ -3766,19 +3863,19 @@ export default function OwnerDashboard({
                               !store.payout_bank ||
                               !store.payout_account_number ||
                               !store.payout_account_name ||
-                              readyBal < 10000 ||
-                              wdGross < 10000 ||
+                              readyBal < minWithdrawAmount ||
+                              wdGross < minWithdrawAmount ||
                               isOverBalance
                             }
                             className="w-full py-2.5 rounded-full bg-[#187A69] text-white font-bold doobi-btn disabled:opacity-50"
                           >
                             {wdSubmitting
                               ? "Memproses..."
-                              : wdGross >= 10000 && !isOverBalance
+                              : wdGross >= minWithdrawAmount && !isOverBalance
                               ? `Ajukan Pencairan (${formatRupiah(wdNet)} Bersih)`
                               : isProActive
                               ? "Ajukan Tarik Saldo (Fee 0%)"
-                              : "Ajukan Tarik Saldo (Potongan 2%)"}
+                              : `Ajukan Tarik Saldo (Potongan ${freeWithdrawFeePercent}%)`}
                           </button>
                         </form>
                       </>
@@ -6066,6 +6163,25 @@ export default function OwnerDashboard({
 
               <PoweredByKreaWords />
             </section>
+          )}
+
+          {(activeTab === "shifts" ||
+            activeTab === "courier" ||
+            activeTab === "promos" ||
+            activeTab === "staff") && (
+            <OwnerOperationsPanel
+              asPage
+              modal={activeTab}
+              onClose={() => setActiveTab("beranda")}
+              store={store}
+              stores={stores}
+              orders={orders}
+              onRefreshStore={loadDashboardData}
+              onUpdateOrderStatus={async (orderId, st) => {
+                await handleStatusChange(orderId, st as OrderStatus);
+              }}
+              onToast={showToast}
+            />
           )}
         </main>
 

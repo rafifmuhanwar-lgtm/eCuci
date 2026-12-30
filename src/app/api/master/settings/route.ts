@@ -77,6 +77,7 @@ export async function PATCH(request: Request) {
         : "qris1",
     qris_payload_1: String(body.qris_payload_1 ?? "").trim(),
     qris_payload_2: String(body.qris_payload_2 ?? "").trim(),
+    announcements: Array.isArray(body.announcements) ? body.announcements : [],
     updated_at: new Date().toISOString(),
   };
 

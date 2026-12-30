@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  ArrowLeft,
   Building2,
   Check,
   Copy,
@@ -40,6 +41,7 @@ export type OperationsModalKind =
 
 interface Props {
   modal: OperationsModalKind;
+  asPage?: boolean;
   onClose: () => void;
   store: StoreData;
   stores: StoreData[];
@@ -52,6 +54,7 @@ interface Props {
 
 export default function OwnerOperationsPanel({
   modal,
+  asPage = false,
   onClose,
   store,
   stores,
@@ -151,41 +154,21 @@ export default function OwnerOperationsPanel({
       (o.status === "ready" || o.status === "delivering")
   );
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full max-w-[460px] max-h-[88vh] bg-white rounded-t-[28px] sm:rounded-[28px] doobi-card flex flex-col overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#EAF4F0] flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
-            {modal === "shifts" && <Wallet className="w-5 h-5 text-[#187A69]" />}
-            {modal === "staff" && <Users className="w-5 h-5 text-[#187A69]" />}
-            {modal === "promos" && <Tag className="w-5 h-5 text-[#187A69]" />}
-            {modal === "courier" && <Truck className="w-5 h-5 text-[#187A69]" />}
-            {modal === "branches" && (
-              <Building2 className="w-5 h-5 text-[#187A69]" />
-            )}
-            {modal === "deposit_history" && (
-              <History className="w-5 h-5 text-[#3D2C8D]" />
-            )}
-            <h3 className="font-display text-base font-bold text-[#1D243B]">
-              {modal === "shifts" && "Tutup Kasir & Rekonsiliasi Shift"}
-              {modal === "staff" && "Kelola Pegawai (Kasir & Kurir)"}
-              {modal === "promos" && "Kode Promo & Kupon Diskon"}
-              {modal === "courier" && "Daftar Tugas Kurir Hari Ini"}
-              {modal === "branches" && "Multi-Cabang Laundry"}
-              {modal === "deposit_history" &&
-                `Mutasi Deposit — ${selectedCustomer?.name ?? ""}`}
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-[#F4FAF8] border border-[#CFE0D9] flex items-center justify-center text-[#1D243B]"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+  const titleText =
+    modal === "shifts"
+      ? "Tutup Kasir & Shift"
+      : modal === "staff"
+      ? "Pegawai (Kasir & Kurir)"
+      : modal === "promos"
+      ? "Kode Promo & Diskon"
+      : modal === "courier"
+      ? "Tugas Kurir Hari Ini"
+      : modal === "branches"
+      ? "Multi-Cabang Laundry"
+      : `Mutasi Deposit — ${selectedCustomer?.name ?? ""}`;
 
-        <div className="p-5 overflow-y-auto space-y-4">
+  const bodyContent = (
+    <div className={asPage ? "space-y-4" : "p-5 overflow-y-auto space-y-4"}>
           {/* #5 SHIFTS */}
           {modal === "shifts" && (
             <>
@@ -948,6 +931,59 @@ export default function OwnerOperationsPanel({
             </>
           )}
         </div>
+  );
+
+  if (asPage) {
+    return (
+      <section className="space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h1 className="font-display text-xl font-bold text-[#1D243B]">
+              {titleText}
+            </h1>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 rounded-full bg-white text-xs font-bold text-[#1D243B] doobi-btn inline-flex items-center gap-1 shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Kembali</span>
+          </button>
+        </div>
+        {bodyContent}
+      </section>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="w-full max-w-[460px] max-h-[88vh] bg-white rounded-t-[28px] sm:rounded-[28px] doobi-card flex flex-col overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#EAF4F0] flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2">
+            {modal === "shifts" && <Wallet className="w-5 h-5 text-[#187A69]" />}
+            {modal === "staff" && <Users className="w-5 h-5 text-[#187A69]" />}
+            {modal === "promos" && <Tag className="w-5 h-5 text-[#187A69]" />}
+            {modal === "courier" && <Truck className="w-5 h-5 text-[#187A69]" />}
+            {modal === "branches" && (
+              <Building2 className="w-5 h-5 text-[#187A69]" />
+            )}
+            {modal === "deposit_history" && (
+              <History className="w-5 h-5 text-[#3D2C8D]" />
+            )}
+            <h3 className="font-display text-base font-bold text-[#1D243B]">
+              {titleText}
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 rounded-full bg-[#F4FAF8] border border-[#CFE0D9] flex items-center justify-center text-[#1D243B]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        {bodyContent}
       </div>
     </div>
   );
