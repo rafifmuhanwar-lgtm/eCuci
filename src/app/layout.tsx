@@ -20,9 +20,9 @@ export const metadata: Metadata = {
   description:
     "Pesan laundry antar-jemput, pantau cucian real-time, dan simpan profil pelanggan tanpa ribet login.",
   icons: {
-    icon: "/ecuci-logo.png",
-    shortcut: "/ecuci-logo.png",
-    apple: "/ecuci-logo.png",
+    icon: "/ecuci-icon.png",
+    shortcut: "/ecuci-icon.png",
+    apple: "/ecuci-icon.png",
   },
 };
 
