@@ -1,5 +1,6 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import { SAAS_CONFIG, formatRupiah } from "./types";
+import { getStoreNtfyTopic, sendNtfyNotification } from "./ntfy";
 import { notifyMasterTelegram, sendTelegramMessage } from "./telegram";
 
 /**
@@ -26,7 +27,7 @@ export async function settlePaymentIntent(
 
   const { data: store } = await admin
     .from("stores")
-    .select("id, name, escrow_balance, token_points, plan, plan_expires_at, telegram_chat_id")
+    .select("id, name, slug, escrow_balance, token_points, plan, plan_expires_at, telegram_chat_id")
     .eq("id", intent.store_id)
     .single();
 
@@ -75,6 +76,16 @@ export async function settlePaymentIntent(
         store.telegram_chat_id,
         `✅ <b>Pembayaran QRIS Diterima!</b>\nSaldo toko bertambah <b>${formatRupiah(intent.base_amount)}</b>.`
       );
+    }
+    if (store.slug) {
+      await sendNtfyNotification({
+        topic: getStoreNtfyTopic(store.id, store.slug),
+        title: `QRIS Lunas — ${store.name}`,
+        message: `Pembayaran QRIS sebesar ${formatRupiah(
+          intent.base_amount
+        )} diterima (masuk Settlement H+1).`,
+        priority: "high",
+      });
     }
   } else if (intent.intent_type === "token_deposit") {
     const { error: rpcErr } = await admin.rpc("increment_store_balances", {

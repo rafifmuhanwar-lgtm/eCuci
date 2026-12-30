@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminSupabase } from "@/lib/supabase/admin";
 import { isValidIndoPhone, normalizePhone } from "@/lib/types";
+import { getStoreNtfyTopic, sendNtfyNotification } from "@/lib/ntfy";
 import { sendTelegramMessage } from "@/lib/telegram";
 
 export async function GET(request: Request) {
@@ -196,20 +197,30 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: orderError.message }, { status: 500 });
   }
 
-  // Kirim notifikasi Telegram ke pemilik toko jika telegram_chat_id diisi
+  // Kirim notifikasi Telegram & ntfy ke pemilik toko
   const { data: storeTg } = await admin
     .from("stores")
-    .select("name, telegram_chat_id")
+    .select("name, slug, telegram_chat_id")
     .eq("id", storeId)
     .maybeSingle();
 
+  const methodLabel =
+    pickupType === "pickup_delivery" ? "Antar Jemput" : "Antar Sendiri";
+
   if (storeTg?.telegram_chat_id) {
-    const methodLabel =
-      pickupType === "pickup_delivery" ? "Antar Jemput" : "Antar Sendiri";
     await sendTelegramMessage(
       storeTg.telegram_chat_id,
       `🧺 <b>Pesanan Online Baru (#${orderCode})</b>\n• Toko: ${storeTg.name}\n• Pelanggan: <b>${name}</b> (${phone})\n• Layanan: ${serviceName} (${methodLabel})\n• Alamat: ${finalAddress}\n${combinedNotes ? `• Info: ${combinedNotes}` : ""}`
     );
+  }
+
+  if (storeTg?.slug) {
+    await sendNtfyNotification({
+      topic: getStoreNtfyTopic(storeId, storeTg.slug),
+      title: `Pesanan Baru #${orderCode} — ${storeTg.name}`,
+      message: `${name} (${phone}) memesan ${serviceName} (${methodLabel}).`,
+      priority: "high",
+    });
   }
 
   return NextResponse.json({ order });

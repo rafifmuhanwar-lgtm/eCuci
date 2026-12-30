@@ -34,6 +34,7 @@ import {
   Search,
   Settings,
   Shirt,
+  Smartphone,
   Store,
   Trash2,
   TrendingUp,
@@ -49,6 +50,7 @@ import {
 } from "./EcuciIllustrations";
 import { IdrInput } from "./IdrInput";
 import { PoweredByKreaWords } from "./PoweredByKreaWords";
+import { getStoreNtfyTopic } from "@/lib/ntfy";
 import {
   CustomerProfile,
   ExpenseRecord,
@@ -195,6 +197,10 @@ export default function OwnerDashboard({
   // Share & QR Modal
   const [qrOpen, setQrOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState("");
+
+  // Popup Modal Notifikasi HP Android (ntfy)
+  const [ntfyModalOpen, setNtfyModalOpen] = useState(false);
+  const [ntfyTesting, setNtfyTesting] = useState(false);
 
   // Modal Pembayaran QRIS Platform (Token Deposit 50-200 & Pro Subscription 500-999)
   const [saasQrisIntent, setSaasQrisIntent] = useState<PaymentIntent | null>(
@@ -1152,6 +1158,20 @@ export default function OwnerDashboard({
     }
   };
 
+  const handleTestNtfy = async () => {
+    setNtfyTesting(true);
+    try {
+      const res = await fetch("/api/admin/ntfy-test", { method: "POST" });
+      if (res.ok) {
+        showToast("Tes notifikasi terkirim ke HP!");
+      } else {
+        showToast("Gagal mengirim tes notifikasi.");
+      }
+    } finally {
+      setNtfyTesting(false);
+    }
+  };
+
   const handleLogout = async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
@@ -1456,6 +1476,103 @@ export default function OwnerDashboard({
           </form>
         </div>
       )}
+
+      {/* Modal Notifikasi HP Android (ntfy) */}
+      {ntfyModalOpen &&
+        (() => {
+          const ntfyTopic = getStoreNtfyTopic(store.id, store.slug);
+          const ntfyDeepLink = `ntfy://ntfy.sh/${ntfyTopic}`;
+          const playStoreUrl =
+            "https://play.google.com/store/apps/details?id=io.heckel.ntfy";
+          return (
+            <div className="fixed inset-0 z-50 bg-[#1D243B]/40 backdrop-blur-[2px] flex items-center justify-center p-4">
+              <div className="w-full max-w-[380px] bg-[#F8FCFA] rounded-3xl p-5 doobi-card space-y-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-[#D9F4EE] border border-[#1D243B] flex items-center justify-center shrink-0">
+                      <Smartphone className="w-4 h-4 text-[#187A69]" />
+                    </div>
+                    <h3 className="font-display text-base font-bold text-[#1D243B] text-left truncate">
+                      Notifikasi HP Android
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setNtfyModalOpen(false)}
+                    aria-label="Tutup"
+                    className="w-8 h-8 shrink-0 rounded-full bg-white border-[1.5px] border-[#1D243B] shadow-[2px_2px_0px_#1D243B] hover:bg-[#FEE2E2] hover:text-[#991B1B] active:translate-y-0.5 transition-all flex items-center justify-center text-[#1D243B]"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <p className="text-xs text-[#5C6970] leading-relaxed">
+                  Terima bunyi &amp; pop-up notifikasi langsung di HP setiap ada{" "}
+                  <strong className="text-[#1D243B]">Order Baru</strong> atau{" "}
+                  <strong className="text-[#1D243B]">QRIS Lunas</strong> lewat
+                  aplikasi gratis <strong>ntfy</strong>.
+                </p>
+
+                <div className="space-y-2.5">
+                  <a
+                    href={playStoreUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2.5 px-4 rounded-2xl bg-white text-[#1D243B] text-xs font-bold doobi-btn flex items-center justify-between gap-2"
+                  >
+                    <span>1. Install Aplikasi ntfy (Play Store)</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  </a>
+
+                  <a
+                    href={ntfyDeepLink}
+                    className="w-full py-2.5 px-4 rounded-2xl bg-[#187A69] text-white text-xs font-bold doobi-btn flex items-center justify-between gap-2"
+                  >
+                    <span>2. Hubungkan Otomatis ke Toko →</span>
+                    <Bell className="w-3.5 h-3.5 shrink-0" />
+                  </a>
+                </div>
+
+                <div className="bg-[#FFF3B0] rounded-2xl p-3 border border-[#1D243B] space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#5A5330]">
+                      Topik Toko Unik (Otomatis):
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(ntfyTopic);
+                          showToast("Topik ntfy disalin!");
+                        } catch {
+                          showToast("Gagal menyalin topik.");
+                        }
+                      }}
+                      className="px-2 py-0.5 rounded-full bg-white border border-[#1D243B] text-[10px] font-bold inline-flex items-center gap-1"
+                    >
+                      <Copy className="w-2.5 h-2.5" />
+                      <span>Salin</span>
+                    </button>
+                  </div>
+                  <p className="font-mono text-[11px] font-bold text-[#1D243B] break-all">
+                    {ntfyTopic}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={ntfyTesting}
+                  onClick={handleTestNtfy}
+                  className="w-full py-2.5 rounded-full bg-[#7CE0CE] text-[#1D243B] text-xs font-bold doobi-btn disabled:opacity-60"
+                >
+                  {ntfyTesting
+                    ? "Mengirim Tes..."
+                    : "🔔 Kirim Tes Notifikasi ke HP"}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
       {/* Modal QR Code Toko */}
       {qrOpen && (
@@ -1823,6 +1940,30 @@ export default function OwnerDashboard({
                 </div>
                 <StorefrontIllustration />
               </section>
+
+              {/* Tombol Cepat Aktifkan Notif HP (Popup Modal ntfy) */}
+              <button
+                type="button"
+                onClick={() => setNtfyModalOpen(true)}
+                className="w-full bg-[#FFF3B0] rounded-2xl px-4 py-2.5 doobi-card-sm flex items-center justify-between gap-3 text-left"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-white border border-[#1D243B] flex items-center justify-center shrink-0">
+                    <Smartphone className="w-4 h-4 text-[#187A69]" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#1D243B] truncate">
+                      Aktifkan Notif HP Android (ntfy)
+                    </p>
+                    <p className="text-[10px] text-[#5A5330] truncate">
+                      Install &amp; hubungkan otomatis dalam 2 klik
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-white border border-[#1D243B] text-[10px] font-bold text-[#1D243B] shrink-0">
+                  Pasang →
+                </span>
+              </button>
 
               {/* Grid Menu Cepat 3 Kolom (eCuci × Doobi) */}
               <section className="bg-white rounded-3xl p-4 doobi-card space-y-3">
@@ -3940,6 +4081,27 @@ export default function OwnerDashboard({
                             {isProActive
                               ? "Mode Langganan Pro Aktif (Fee 0%)"
                               : "Mode Free (Fee 2%) — Upgrade Pro Rp99rb/bln"}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#5C6970] shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setNtfyModalOpen(true)}
+                      className="w-full bg-white rounded-2xl p-3.5 doobi-card-sm flex items-center justify-between gap-3 text-left hover:bg-[#F8FCFA]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-[#D9F4EE] border border-[#1D243B] flex items-center justify-center shrink-0">
+                          <Smartphone className="w-4 h-4 text-[#187A69]" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1D243B]">
+                            Notifikasi HP Android (ntfy)
+                          </p>
+                          <p className="text-[11px] text-[#5C6970] truncate">
+                            Install &amp; hubungkan notif otomatis ke HP
                           </p>
                         </div>
                       </div>
