@@ -8,9 +8,11 @@ export interface SettlementIntentItem {
   release_at: string;
 }
 
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
 /**
- * Menghitung saldo yang masih berada di masa kliring H+1 (24 jam terakhir)
- * dari transaksi QRIS order yang sudah PAID, serta saldo yang sudah siap ditarik.
+ * Menghitung saldo yang masih berada di masa kliring H+1 (transaksi QRIS hari ini WIB)
+ * dan otomatis berpindah ke Saldo Siap Ditarik begitu berganti hari (00:00 WIB).
  */
 export async function getStoreBalanceBreakdown(
   admin: SupabaseClient,
@@ -22,7 +24,17 @@ export async function getStoreBalanceBreakdown(
   readyBalance: number;
   settlementIntents: SettlementIntentItem[];
 }> {
-  const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const nowWib = new Date(Date.now() + WIB_OFFSET_MS);
+  const startOfTodayWibMs =
+    Date.UTC(
+      nowWib.getUTCFullYear(),
+      nowWib.getUTCMonth(),
+      nowWib.getUTCDate()
+    ) - WIB_OFFSET_MS;
+  const cutoffIso = new Date(startOfTodayWibMs).toISOString();
+  const nextMidnightWibIso = new Date(
+    startOfTodayWibMs + 24 * 60 * 60 * 1000
+  ).toISOString();
 
   const { data } = await admin
     .from("payment_intents")
@@ -40,9 +52,7 @@ export async function getStoreBalanceBreakdown(
       order_id: row.order_id,
       base_amount: row.base_amount,
       paid_at: row.paid_at as string,
-      release_at: new Date(
-        new Date(row.paid_at as string).getTime() + 24 * 60 * 60 * 1000
-      ).toISOString(),
+      release_at: nextMidnightWibIso,
     }));
 
   const rawSettlement = items.reduce((sum, item) => sum + item.base_amount, 0);

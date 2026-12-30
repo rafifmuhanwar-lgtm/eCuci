@@ -4,6 +4,7 @@ import { getStoreNtfyTopic, sendNtfyNotification } from "@/lib/ntfy";
 import { settlePaymentIntent } from "@/lib/payment-settlement";
 import {
   answerTelegramCallback,
+  clearTelegramInlineKeyboard,
   sendTelegramMessage,
 } from "@/lib/telegram";
 import { formatRupiah } from "@/lib/types";
@@ -110,6 +111,7 @@ export async function POST(request: Request) {
             : targetId === "mix"
             ? "Campur (QRIS 1 & 2)"
             : "QRIS 1 (Utama)";
+        await clearTelegramInlineKeyboard(fromChatId, cb.message?.message_id);
         await answerTelegramCallback(cb.id, `Mode QRIS diubah ke ${label}`);
         await sendTelegramMessage(
           fromChatId,
@@ -148,6 +150,7 @@ export async function POST(request: Request) {
 
       if (action === "intent_verify") {
         await settlePaymentIntent(admin, intent);
+        await clearTelegramInlineKeyboard(fromChatId, cb.message?.message_id);
         await answerTelegramCallback(cb.id, "Pembayaran berhasil diverifikasi LUNAS!");
         await sendTelegramMessage(
           fromChatId,
@@ -180,6 +183,7 @@ export async function POST(request: Request) {
           }
         }
 
+        await clearTelegramInlineKeyboard(fromChatId, cb.message?.message_id);
         await answerTelegramCallback(cb.id, "Tagihan ditolak / dibatalkan.");
         await sendTelegramMessage(
           fromChatId,
@@ -248,6 +252,7 @@ export async function POST(request: Request) {
         }
       }
 
+      await clearTelegramInlineKeyboard(fromChatId, cb.message?.message_id);
       await answerTelegramCallback(
         cb.id,
         nextStatus === "completed"

@@ -3798,8 +3798,9 @@ export default function OwnerDashboard({
                       {formatRupiah(settlementBalance)}
                     </p>
                     <p className="text-[11px] text-[#3D2C8D]">
-                      Setiap transaksi QRIS yang lunas akan otomatis masuk ke{" "}
-                      <strong>Saldo Siap Ditarik</strong> setelah H+1 (24 jam).
+                      Setiap transaksi QRIS yang lunas hari ini akan otomatis
+                      masuk ke <strong>Saldo Siap Ditarik</strong> pada hari
+                      berikutnya (H+1 pukul 00:00 WIB).
                     </p>
                   </div>
 

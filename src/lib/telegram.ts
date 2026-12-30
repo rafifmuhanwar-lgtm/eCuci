@@ -76,6 +76,18 @@ export async function answerTelegramCallback(
   });
 }
 
+export async function clearTelegramInlineKeyboard(
+  chatId: string | number,
+  messageId: number | undefined
+) {
+  if (!chatId || !messageId) return false;
+  return postTelegramApi("editMessageReplyMarkup", {
+    chat_id: String(chatId).trim(),
+    message_id: messageId,
+    reply_markup: { inline_keyboard: [] },
+  });
+}
+
 export async function sendTelegramPhoto(
   chatId: string | number | null | undefined,
   photoBuffer: Buffer,

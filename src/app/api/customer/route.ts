@@ -24,7 +24,7 @@ export async function GET(request: Request) {
 
   const { data, error } = await admin
     .from("customers")
-    .select("id, store_id, phone, name, address, notes")
+    .select("id, store_id, phone, name, address, deposit_balance, notes")
     .eq("store_id", storeId)
     .eq("phone", phone)
     .maybeSingle();

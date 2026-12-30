@@ -48,6 +48,12 @@ export async function POST(request: Request) {
   const requestedQty = Math.max(1, Math.round(Number(body.quantity ?? 1)));
   const pickupType =
     body.pickup_type === "drop_off" ? "drop_off" : "pickup_delivery";
+  const requestedPayMethod: "cash" | "qris_escrow" | "deposit" =
+    body.payment_method === "qris_escrow"
+      ? "qris_escrow"
+      : body.payment_method === "deposit"
+      ? "deposit"
+      : "cash";
   const pickupSchedule = String(body.pickup_schedule ?? "Secepatnya").trim();
   const landmark = String(body.landmark ?? "").trim();
 
@@ -115,7 +121,7 @@ export async function POST(request: Request) {
       },
       { onConflict: "store_id,phone" }
     )
-    .select("id")
+    .select("id, deposit_balance")
     .single();
 
   if (custError || !customer) {
@@ -258,6 +264,40 @@ export async function POST(request: Request) {
     .filter(Boolean)
     .join(" • ");
 
+  let finalPayMethod: "cash" | "qris_escrow" | "deposit" = "cash";
+  let finalPayStatus: "unpaid" | "paid" = "unpaid";
+  let finalPaidAmount = 0;
+  let updatedDepositBalance: number | undefined = undefined;
+
+  if (isWeightConfirmed && finalTotalPrice > 0) {
+    if (requestedPayMethod === "deposit") {
+      const currentDeposit = customer.deposit_balance ?? 0;
+      if (currentDeposit < finalTotalPrice) {
+        return NextResponse.json(
+          {
+            error: `Saldo deposit member tidak mencukupi (tersedia Rp${currentDeposit.toLocaleString(
+              "id-ID"
+            )}, butuh Rp${finalTotalPrice.toLocaleString("id-ID")}).`,
+          },
+          { status: 400 }
+        );
+      }
+      updatedDepositBalance = currentDeposit - finalTotalPrice;
+      await admin
+        .from("customers")
+        .update({
+          deposit_balance: updatedDepositBalance,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", customer.id);
+      finalPayMethod = "deposit";
+      finalPayStatus = "paid";
+      finalPaidAmount = finalTotalPrice;
+    } else if (requestedPayMethod === "qris_escrow") {
+      finalPayMethod = "qris_escrow";
+    }
+  }
+
   const { data: order, error: orderError } = await admin
     .from("orders")
     .insert({
@@ -272,11 +312,12 @@ export async function POST(request: Request) {
       quantity: finalQty,
       unit,
       total_price: finalTotalPrice,
+      paid_amount: finalPaidAmount,
       pickup_type: pickupType,
       order_source: "online",
       status: "received",
-      payment_status: "unpaid",
-      payment_method: "cash",
+      payment_status: finalPayStatus,
+      payment_method: finalPayMethod,
       is_weight_confirmed: isWeightConfirmed,
       notes: fullNotes || null,
     })
@@ -313,5 +354,10 @@ export async function POST(request: Request) {
     });
   }
 
-  return NextResponse.json({ order });
+  return NextResponse.json({
+    order,
+    ...(updatedDepositBalance !== undefined
+      ? { deposit_balance: updatedDepositBalance }
+      : {}),
+  });
 }

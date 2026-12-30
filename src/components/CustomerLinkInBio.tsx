@@ -94,6 +94,9 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
   const [orderAddress, setOrderAddress] = useState("");
   const [orderLandmark, setOrderLandmark] = useState("");
   const [orderNotes, setOrderNotes] = useState("");
+  const [orderPayMethod, setOrderPayMethod] = useState<
+    "cash" | "qris_escrow" | "deposit"
+  >("cash");
   const [submittingOrder, setSubmittingOrder] = useState(false);
 
   const profileCacheKey = `ecuci_profile_${slug}`;
@@ -137,11 +140,28 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
             setOrderPhone(cached.phone);
             setOrderAddress(cached.address);
 
-            const ordRes = await fetch(
-              `/api/orders?storeId=${encodeURIComponent(res.store.id)}&phone=${encodeURIComponent(cached.phone)}`
-            ).then((x) => x.json());
+            const [ordRes, custRes] = await Promise.all([
+              fetch(
+                `/api/orders?storeId=${encodeURIComponent(res.store.id)}&phone=${encodeURIComponent(cached.phone)}`
+              ).then((x) => x.json()),
+              fetch(
+                `/api/customer?storeId=${encodeURIComponent(res.store.id)}&phone=${encodeURIComponent(cached.phone)}`
+              ).then((x) => x.json()),
+            ]);
             if (active && Array.isArray(ordRes.orders)) {
               setOrders(ordRes.orders);
+            }
+            if (active && custRes.customer) {
+              const merged = {
+                ...cached,
+                deposit_balance: custRes.customer.deposit_balance ?? 0,
+              };
+              setProfile(merged);
+              try {
+                localStorage.setItem(profileCacheKey, JSON.stringify(merged));
+              } catch {
+                // Ignore
+              }
             }
           }
         } catch {
@@ -307,7 +327,7 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
         showToast(data.error ?? "Gagal menyimpan profil.");
       } else {
         syncProfileState(data.customer);
-        showToast("Profil tersimpan di database!");
+        showToast("Profil tersimpan!");
       }
     } catch {
       showToast("Gagal terhubung ke server.");
@@ -383,22 +403,49 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
           quantity: selectedService.unit === "kg" ? 1 : quantity,
           unit: selectedService.unit,
           pickup_type: pickupType,
+          payment_method: hasKgInCart ? "cash" : orderPayMethod,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         showToast(data.error ?? "Gagal mengirim pesanan.");
       } else {
-        setOrders((prev) => [data.order, ...prev]);
-        if (orderAddress.trim()) {
+        const payViaQrisNow = !hasKgInCart && orderPayMethod === "qris_escrow";
+        if (!payViaQrisNow) {
+          setOrders((prev) => [data.order, ...prev]);
+        }
+        if (orderAddress.trim() || data.deposit_balance !== undefined) {
           syncProfileState({
             name: orderName.trim(),
             phone: cleanPhone,
-            address: orderAddress.trim(),
+            address: orderAddress.trim() || profile?.address || "",
+            deposit_balance:
+              data.deposit_balance !== undefined
+                ? data.deposit_balance
+                : profile?.deposit_balance ?? 0,
             notes: orderLandmark.trim() || orderNotes.trim(),
           });
         }
         setOrderNotes("");
+        if (payViaQrisNow && data.order?.id) {
+          const qRes = await fetch("/api/payment/qris/create", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              intent_type: "order",
+              order_id: data.order.id,
+            }),
+          });
+          const qData = await qRes.json();
+          if (qRes.ok && qData.intent?.id) {
+            router.push(
+              `/bayar/${qData.intent.id}?returnTo=${encodeURIComponent(
+                `/${store.slug}`
+              )}`
+            );
+            return;
+          }
+        }
         setActiveTab("beranda");
         showToast(`Pesanan #${data.order.order_code} berhasil dibuat!`);
       }
@@ -571,13 +618,6 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
             <EcuciLogo size="md" />
           </Link>
           <div className="flex items-center gap-2">
-            <Link
-              href="/admin/login"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#D4E6DF] hover:border-[#1D243B] text-xs font-semibold text-[#1D243B] transition-colors"
-            >
-              <Store className="w-3.5 h-3.5 text-[#188B77]" />
-              <span>Owner</span>
-            </Link>
             <button
               type="button"
               onClick={() => setActiveTab("profil")}
@@ -608,6 +648,11 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                       ? `${profile.phone} • ${profile.address}`
                       : store.address}
                   </p>
+                  {profile && (
+                    <span className="inline-flex items-center gap-1 mt-1.5 px-2.5 py-0.5 rounded-full bg-white border border-[#1D243B] text-[10px] font-bold text-[#3D2C8D]">
+                      Saldo Deposit: {formatRupiah(profile.deposit_balance ?? 0)}
+                    </span>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -1082,6 +1127,67 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                   />
                 </div>
 
+                {/* 4. Metode Pembayaran */}
+                <div className="bg-white rounded-2xl p-4 clean-card space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-[#1D243B]">
+                      4. Metode Pembayaran
+                    </label>
+                    {profile && (
+                      <span className="text-[10px] font-bold text-[#3D2C8D]">
+                        Deposit: {formatRupiah(profile.deposit_balance ?? 0)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setOrderPayMethod("cash")}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-bold border ${
+                        hasKgInCart || orderPayMethod === "cash"
+                          ? "bg-[#D9F4EE] border-[#1D243B] text-[#1D243B]"
+                          : "bg-white border-[#DFECE7] text-[#5C6970]"
+                      }`}
+                    >
+                      Bayar Nanti / Tunai
+                    </button>
+                    <button
+                      type="button"
+                      disabled={hasKgInCart}
+                      onClick={() => setOrderPayMethod("qris_escrow")}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-bold border disabled:opacity-40 ${
+                        !hasKgInCart && orderPayMethod === "qris_escrow"
+                          ? "bg-[#D9F4EE] border-[#1D243B] text-[#1D243B]"
+                          : "bg-white border-[#DFECE7] text-[#5C6970]"
+                      }`}
+                    >
+                      QRIS
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        hasKgInCart ||
+                        (profile?.deposit_balance ?? 0) < fixedItemTotal ||
+                        fixedItemTotal <= 0
+                      }
+                      onClick={() => setOrderPayMethod("deposit")}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-bold border disabled:opacity-40 ${
+                        !hasKgInCart && orderPayMethod === "deposit"
+                          ? "bg-[#E9E4FF] border-[#1D243B] text-[#3D2C8D]"
+                          : "bg-white border-[#DFECE7] text-[#5C6970]"
+                      }`}
+                    >
+                      Deposit
+                    </button>
+                  </div>
+                  {hasKgInCart && (
+                    <p className="text-[10px] text-[#5C6970]">
+                      Untuk layanan kiloan, pembayaran QRIS / Deposit aktif
+                      setelah cucian ditimbang di toko.
+                    </p>
+                  )}
+                </div>
+
                 <div className="bg-[#FFF3B0] rounded-2xl p-4 doobi-card flex items-center justify-between gap-3">
                   <div>
                     {hasKgInCart ? (
@@ -1237,6 +1343,24 @@ export default function CustomerLinkInBio({ slug }: { slug: string }) {
                 <p className="text-xs text-[#5C6970]">
                   Tanpa email atau password—cukup Nama, Nomor HP, dan Alamat.
                 </p>
+              </div>
+
+              {/* Kartu Saldo Deposit Member */}
+              <div className="bg-[#E9E4FF] rounded-2xl p-4 doobi-card-sm flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-bold text-[#3D2C8D]">
+                    Saldo Deposit Member Kamu
+                  </p>
+                  <p className="font-display text-xl font-bold text-[#1D243B]">
+                    {formatRupiah(profile?.deposit_balance ?? 0)}
+                  </p>
+                  <p className="text-[10px] text-[#3D2C8D] mt-0.5">
+                    Bisa langsung dipakai bayar saat pesan atau di kasir toko.
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-white border border-[#1D243B] text-[10px] font-bold text-[#1D243B] shrink-0">
+                  Member
+                </span>
               </div>
 
               <form
